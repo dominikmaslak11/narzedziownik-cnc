@@ -16,6 +16,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import pl.narzedziownik.cnc.domain.Catalog
 import pl.narzedziownik.cnc.domain.CatalogItem
+import pl.narzedziownik.cnc.domain.CuttingSpeed
+import pl.narzedziownik.cnc.domain.SpeedGroup
+import pl.narzedziownik.cnc.domain.Speeds
+import org.json.JSONObject
 import java.io.File
 import java.io.IOException
 import pl.narzedziownik.cnc.domain.CodeBook
@@ -40,6 +44,9 @@ class TurningForm {
     var diameter by mutableStateOf("")
     var overhang by mutableStateOf("")
     var maxRpm by mutableStateOf("")
+    var speedMaker by mutableStateOf<String?>(null)
+    var speedGroup by mutableStateOf<SpeedGroup?>(null)
+    var speed by mutableStateOf<CuttingSpeed?>(null)
 }
 
 class ThreadForm {
@@ -73,6 +80,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val catalogDir = File(app.filesDir, "baza")
     var catalog by mutableStateOf(Catalog.EMPTY)
         private set
+    var speeds by mutableStateOf(Speeds.EMPTY)
+        private set
     var catalogLoading by mutableStateOf(true)
         private set
     var catalogMessage by mutableStateOf<String?>(null)
@@ -91,18 +100,46 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         open(Screen.CATALOG)
     }
 
-    private fun loadCatalog(): Catalog = catalogDir.listFiles { f -> f.extension == "json" }.orEmpty()
+    /** Zawartość jednego pliku danych: narzędzia albo prędkości skrawania. */
+    private class Data(val catalog: Catalog, val speeds: Speeds, val fileName: String) {
+        companion object {
+            fun parse(text: String): Data {
+                val root = JSONObject(text)
+                if (Speeds.isSpeedFile(root)) {
+                    val speeds = Speeds.parse(root)
+                    if (speeds.isEmpty) throw IOException("Plik nie zawiera danych")
+                    return Data(Catalog.EMPTY, speeds, "predkosci.json")
+                }
+                val catalog = Catalog.parse(text)
+                if (catalog.isEmpty) throw IOException("Plik nie zawiera danych")
+                val source = (catalog.holders.firstOrNull() ?: catalog.inserts.first()).catalog
+                return Data(catalog, Speeds.EMPTY, source.replace(Regex("[^A-Za-z0-9._-]"), "_") + ".json")
+            }
+        }
+    }
+
+    private fun loadData(): Pair<Catalog, Speeds> = catalogDir.listFiles { f -> f.extension == "json" }.orEmpty()
         .sortedBy { it.name }
-        .fold(Catalog.EMPTY) { all, file ->
+        .fold(Catalog.EMPTY to Speeds.EMPTY) { (catalog, speeds), file ->
             try {
-                all + Catalog.parse(file.readText())
+                val data = Data.parse(file.readText())
+                catalog + data.catalog to speeds + data.speeds
             } catch (e: Exception) {
                 Log.w("Katalog", "Pomijam uszkodzony plik ${file.name}", e)
-                all
+                catalog to speeds
             }
         }
 
-    /** Sprawdza plik i zapisuje go pod nazwą katalogu źródłowego (ponowne wczytanie zastępuje dane). */
+    /** Używane tylko przez wersję testową. */
+    var onDataLoaded: () -> Unit = {}
+
+    private fun show(data: Pair<Catalog, Speeds>) {
+        catalog = data.first
+        speeds = data.second
+        onDataLoaded()
+    }
+
+    /** Sprawdza plik i zapisuje go w aplikacji (ponowne wczytanie tego samego źródła zastępuje dane). */
     fun importCatalog(uri: Uri) = importCatalog {
         val input = getApplication<Application>().contentResolver.openInputStream(uri)
             ?: throw IOException("Nie można otworzyć pliku")
@@ -118,15 +155,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         catalogMessage = null
         viewModelScope.launch {
             try {
-                catalog = withContext(Dispatchers.IO) {
-                    val text = read()
-                    val parsed = Catalog.parse(text)
-                    if (parsed.isEmpty) throw IOException("Plik nie zawiera danych")
-                    val source = (parsed.holders.firstOrNull() ?: parsed.inserts.first()).catalog
-                    catalogDir.mkdirs()
-                    File(catalogDir, source.replace(Regex("[^A-Za-z0-9._-]"), "_") + ".json").writeText(text)
-                    loadCatalog()
-                }
+                show(
+                    withContext(Dispatchers.IO) {
+                        val text = read()
+                        val data = Data.parse(text)
+                        catalogDir.mkdirs()
+                        File(catalogDir, data.fileName).writeText(text)
+                        loadData()
+                    },
+                )
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -140,13 +177,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun clearCatalog() {
         catalogDir.deleteRecursively()
         catalog = Catalog.EMPTY
+        speeds = Speeds.EMPTY
         items.clear()
     }
 
     init {
         viewModelScope.launch {
-            val loaded = withContext(Dispatchers.IO) { loadCatalog() }
-            catalog = loaded
+            show(withContext(Dispatchers.IO) { loadData() })
             catalogLoading = false
         }
     }

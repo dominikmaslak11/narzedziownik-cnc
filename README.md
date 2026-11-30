@@ -4,8 +4,9 @@ Aplikacja na Androida pomagająca tokarzom i frezerom CNC dobierać narzędzia s
 
 ## Stan
 
-Wersja 0.4:
+Wersja 0.5:
 
+- prędkości skrawania z katalogów (Iscar, Kennametal) w kreatorze toczenia, z numerem strony,
 - katalog: wyszukiwanie oprawek i płytek oraz dopasowanie według płytki wzorcowej (dane wczytywane z pliku),
 - motyw ciemny, jasny i o wysokim kontraście,
 - skaner kodów (kreskowe, QR, Data Matrix) i cech z etykiet, także ze zdjęcia,
@@ -16,12 +17,13 @@ Wersja 0.4:
 - porównanie kształtów płytek, kalkulatory,
 - automatyczna aktualizacja z GitHub Releases.
 
-**Parametry skrawania w aplikacji są orientacyjne i nie pochodzą z katalogów.** Przed użyciem
+**Posuw i głębokość skrawania są orientacyjne i nie pochodzą z katalogów; prędkości z katalogu
+pojawiają się dopiero po wczytaniu pliku danych.** Przed użyciem
 sprawdź dane producenta płytki.
 
 | Wersja | Zakres |
 |---|---|
-| 0.4.x | Dane Iscar i Kennametal, parametry skrawania z katalogów |
+| 0.5.x | Posuwy i głębokości skrawania, płytki i oprawki Iscar i Kennametal |
 | 0.5 | Frezowanie, przecinanie, systemy firmowe |
 | 0.6 | Asystent AI |
 

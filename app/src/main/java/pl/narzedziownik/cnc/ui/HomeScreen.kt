@@ -33,7 +33,7 @@ fun HomeScreen(warning: String?, onRetry: () -> Unit, onOpen: (Screen) -> Unit) 
             onSelect = onOpen,
         )
         Section("W przygotowaniu") {
-            Text("Iscar i Kennametal w katalogu, parametry skrawania")
+            Text("Posuwy z katalogów, płytki Iscar i Kennametal")
         }
     }
 }

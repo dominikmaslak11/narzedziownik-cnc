@@ -12,6 +12,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import pl.narzedziownik.cnc.BuildConfig
 import java.io.File
+import java.net.ConnectException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 
 sealed interface UpdateState {
     data object Checking : UpdateState
@@ -57,7 +60,12 @@ class UpdateViewModel(app: Application) : AndroidViewModel(app) {
             } catch (e: Exception) {
                 // Brak sieci lub problem z GitHubem: pozwalamy pracować, ale ostrzegamy.
                 Log.w(TAG, "Nie sprawdzono wersji", e)
-                _state.value = UpdateState.Ready("Nie udało się sprawdzić aktualizacji: ${e.message}")
+                val reason = when (e) {
+                    is UnknownHostException, is ConnectException, is SocketTimeoutException ->
+                        "brak połączenia z internetem"
+                    else -> e.message
+                }
+                _state.value = UpdateState.Ready("Nie udało się sprawdzić aktualizacji: $reason")
                 return@launch
             }
             val current = Version.parse(BuildConfig.VERSION_NAME)!!

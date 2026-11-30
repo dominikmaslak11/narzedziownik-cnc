@@ -58,8 +58,14 @@ fun CatalogScreen(model: AppViewModel) {
                 "W bazie: ${catalog.holders.size} oprawek i ${catalog.inserts.size} płytek.",
                 style = MaterialTheme.typography.bodySmall,
             )
-        } else if (!model.catalogLoading) {
+        } else if (!model.catalogLoading && model.speeds.isEmpty) {
             Text("Nie ma jeszcze danych. Wczytaj plik .json przygotowany na komputerze.")
+        }
+        if (!model.speeds.isEmpty) {
+            Text(
+                "Wczytane prędkości skrawania: ${model.speeds.rows.size}. Pokazuje je kreator toczenia.",
+                style = MaterialTheme.typography.bodySmall,
+            )
         }
         if (model.catalogLoading) Text("Wczytuję…")
         OutlinedButton(
@@ -67,7 +73,7 @@ fun CatalogScreen(model: AppViewModel) {
             Modifier.fillMaxWidth().heightIn(min = 56.dp),
             enabled = !model.catalogLoading,
         ) { Text("Wczytaj plik danych") }
-        if (!catalog.isEmpty) {
+        if (!catalog.isEmpty || !model.speeds.isEmpty) {
             var confirm by remember { mutableStateOf(false) }
             TextButton({ if (confirm) { model.clearCatalog(); confirm = false } else confirm = true }) {
                 Text(if (confirm) "Na pewno usunąć wszystkie dane?" else "Usuń dane katalogowe")
@@ -105,7 +111,7 @@ fun CatalogItemScreen(model: AppViewModel) {
                     add("Rodzina" to item.family)
                     if (item is CatalogHolder) add("Płytka wzorcowa wg katalogu" to item.referenceInsert)
                     add("Rozmiar (SSC)" to item.size)
-                    addAll(item.dimensions)
+                    addAll(item.dimensions.map { (name, value) -> name to value.replace('.', ',') })
                     add("Źródło" to "${item.catalog}, strona ${item.page} pliku PDF")
                 },
             )

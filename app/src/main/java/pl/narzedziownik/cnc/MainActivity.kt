@@ -87,6 +87,17 @@ class MainActivity : ComponentActivity() {
         photo?.let { app.readFrom(this, Uri.fromFile(File(getExternalFilesDir(null), File(it).name))) }
         if (intent.getBooleanExtra("wynik", false)) {
             app.turning.diameter = "80"
+            // Przykładowy wybór prędkości do zrzutu: pierwsza grupa i gatunek.
+            if (intent.getBooleanExtra("predkosc", false)) {
+                app.onDataLoaded = {
+                    app.speeds.makers(app.turning.material).firstOrNull()?.let { maker ->
+                        app.turning.speedMaker = maker
+                        val group = app.speeds.groups(app.turning.material, maker).first()
+                        app.turning.speedGroup = group
+                        app.turning.speed = app.speeds.grades(group).first()
+                    }
+                }
+            }
             app.turning.step = 6
             app.thread.spec = Threads.coarse.first { it.name == "M20" }
             app.thread.step = 5

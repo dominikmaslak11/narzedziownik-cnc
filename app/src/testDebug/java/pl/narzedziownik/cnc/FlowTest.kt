@@ -18,6 +18,8 @@ import androidx.lifecycle.ViewModelProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
+import android.os.Looper
+import org.robolectric.Shadows.shadowOf
 import pl.narzedziownik.cnc.scan.ScannedCode
 import pl.narzedziownik.cnc.ui.AppViewModel
 import pl.narzedziownik.cnc.ui.ScanState
@@ -104,6 +106,35 @@ class FlowTest {
         see("Pasujące płytki (1)")
         back()
         see("W bazie: 1")
+    }
+
+    @Test fun wizardShowsCatalogSpeedWithSource() {
+        val data = """{"kind":"speeds","sources":{"Iscar":"t.pdf"},"rows":[
+            {"maker":"Iscar","iso":"P","group":"6","material":"Stal testowa","grade":"G1","min":100,"max":200,"page":9}]}"""
+        ui.runOnUiThread { ViewModelProvider(ui.activity)[AppViewModel::class.java].importCatalog { data } }
+        val model = ui.runOnUiThread { ViewModelProvider(ui.activity)[AppViewModel::class.java] }
+        ui.waitUntil(10_000) {
+            // Wynik wczytywania wraca na główny wątek, który w testach trzeba popchnąć.
+            shadowOf(Looper.getMainLooper()).idle()
+            !model.speeds.isEmpty
+        }
+        tap("Kreator narzędzia")
+        tap("Toczenie i wytaczanie")
+        tap("Zewnątrz")
+        tap("P – Stal")
+        tap("Wałek i czoło")
+        tap("Średnia")
+        tap("Sztywne mocowanie")
+        ui.onNodeWithText("Średnica toczona [mm]").performTextInput("50")
+        tap("Dobierz narzędzie")
+        tap("Iscar")
+        tap("6 – Stal testowa")
+        tap("G1")
+        // vc = 100 + 0,3 × 100 = 130 m/min; n = 1000 × 130 / (π × 50) = 828
+        see("130 m/min (katalog: 100–200 m/min)")
+        see("828 obr/min")
+        see("strona 9 pliku PDF")
+        shot("predkosc")
     }
 
     @Test fun scannedCodeCanBeRememberedAndDecoded() {

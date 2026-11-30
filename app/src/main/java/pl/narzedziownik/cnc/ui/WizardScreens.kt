@@ -5,6 +5,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.runtime.Composable
@@ -80,7 +81,14 @@ fun TurningScreen(model: AppViewModel) {
                     Choice(true, "Wewnątrz", "Wytaczak"),
                 ),
             ) { form.internal = it; next() }
-            1 -> Materials { form.material = it; next() }
+            1 -> Materials {
+                form.material = it
+                // Prędkości zależą od materiału, więc wcześniejszy wybór traci ważność.
+                form.speedMaker = null
+                form.speedGroup = null
+                form.speed = null
+                next()
+            }
             2 -> Tiles(
                 Contour.entries.map { contour ->
                     val shape = when (contour) {
@@ -122,7 +130,7 @@ fun TurningScreen(model: AppViewModel) {
                     overhang = if (form.internal) parsePositive(form.overhang) else null,
                     maxRpm = parsePositive(form.maxRpm),
                 )
-                TurningResult(TurningAdvisor.advise(task), model)
+                TurningResult(task, TurningAdvisor.advise(task), model)
             }
         }
     }
@@ -142,9 +150,10 @@ private fun InsertCard(title: String, insert: Insert, model: AppViewModel) {
 }
 
 @Composable
-private fun TurningResult(advice: TurningAdvice, model: AppViewModel) {
+private fun TurningResult(task: TurningTask, advice: TurningAdvice, model: AppViewModel) {
     advice.warnings.forEach { Warning(it) }
     advice.insert?.let { InsertCard("Płytka", it, model) }
+    CatalogSpeeds(task, advice, model)
     Section("Gatunek i oprawka") {
         Facts(
             buildList {
@@ -153,7 +162,7 @@ private fun TurningResult(advice: TurningAdvice, model: AppViewModel) {
             },
         )
     }
-    Section("Parametry startowe") {
+    Section("Parametry orientacyjne (nie z katalogu)") {
         Facts(
             buildList {
                 add("Prędkość skrawania vc" to "${advice.startSpeed.pl(0)} m/min (zakres ${advice.speed.text(0)})")
@@ -167,6 +176,61 @@ private fun TurningResult(advice: TurningAdvice, model: AppViewModel) {
         Text(SOURCE_NOTE, style = MaterialTheme.typography.bodySmall)
     }
     advice.alternative?.let { InsertCard("Zamiennie", it, model) }
+}
+
+/** Wybór: producent, grupa materiału, gatunek; wynik to prędkość i obroty z numerem strony. */
+@Composable
+private fun CatalogSpeeds(task: TurningTask, advice: TurningAdvice, model: AppViewModel) {
+    val form = model.turning
+    val speeds = model.speeds
+    val makers = speeds.makers(task.material)
+    Section("Prędkość z katalogu") {
+        if (makers.isEmpty()) {
+            Text(
+                if (speeds.isEmpty) "Nie wczytano pliku z prędkościami (Katalog → Wczytaj plik danych)."
+                else "Wczytane dane nie obejmują tego materiału.",
+            )
+            return@Section
+        }
+        Tiles(makers.map { Choice(it, it) }, selected = form.speedMaker) {
+            form.speedMaker = it
+            form.speedGroup = null
+            form.speed = null
+        }
+        val maker = form.speedMaker ?: return@Section
+        val group = form.speedGroup
+        if (group == null) {
+            Text("Który materiał?")
+            Tiles(speeds.groups(task.material, maker).map { Choice(it, it.title) }, columns = 1) { form.speedGroup = it }
+            return@Section
+        }
+        Text(group.title, style = MaterialTheme.typography.titleMedium)
+        if (group.maker == "Kennametal" && group.material.isNotEmpty()) {
+            Text("W katalogu: ${group.material}", style = MaterialTheme.typography.bodySmall)
+        }
+        TextButton({ form.speedGroup = null; form.speed = null }) { Text("Zmień materiał") }
+        Text("Który gatunek płytki?")
+        Tiles(speeds.grades(group).map { Choice(it, it.grade, it.text) }, selected = form.speed) { form.speed = it }
+        val speed = form.speed ?: return@Section
+        val vc = speed.startSpeed(task.unstable)
+        val wanted = Calc.rpm(vc, task.diameter)
+        val rpm = task.maxRpm?.let { minOf(it, wanted) } ?: wanted
+        Facts(
+            buildList {
+                add("Prędkość skrawania vc" to "${vc.pl(0)} m/min (katalog: ${speed.text})")
+                add(
+                    "Obroty n" to "${rpm.pl(0)} obr/min" +
+                        if (rpm < wanted) " (limit maszyny, vc ${Calc.cuttingSpeed(rpm, task.diameter).pl(0)} m/min)" else "",
+                )
+                add("Posuw minutowy przy f ${advice.startFeed.pl()} (orientacyjnym)" to "${Calc.feedPerMinute(advice.startFeed, rpm).pl(0)} mm/min")
+                add("Źródło" to "${speed.maker}, ${speed.catalog}, strona ${speed.page} pliku PDF")
+            },
+        )
+        Text(
+            "Wartość dotyczy gatunku i grupy materiału, nie konkretnej płytki. Sprawdź pudełko i zacznij ostrożnie.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+    }
 }
 
 @Composable
