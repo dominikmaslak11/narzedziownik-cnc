@@ -1,0 +1,15 @@
+.gradle/
+build/
+local.properties
+.idea/
+*.iml
+.kotlin/
+# klucze podpisu - nigdy w repo
+*.jks
+*.keystore
+keystore.properties
+*.apk
+# katalogi producentów i dane z nich - tylko lokalnie
+dane/
+katalogi/
+*.pdf

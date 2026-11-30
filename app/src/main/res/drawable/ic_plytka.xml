@@ -1,0 +1,9 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- płytka trygon (typ W) z otworem -->
+    <path android:fillColor="#FFC107"
+        android:pathData="M54,27 L66,41 L81,70 L63,73 L54,71 L27,70 L35,54 L42,35 Z" />
+    <path android:fillColor="#1F2A33"
+        android:pathData="M54,48 a9,9 0 1,0 0.01,0 Z" />
+</vector>

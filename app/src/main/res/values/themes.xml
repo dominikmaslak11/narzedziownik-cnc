@@ -1,0 +1,7 @@
+<resources>
+    <style name="Theme.Narzedziownik" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/tlo</item>
+    </style>
+    <color name="tlo">#121416</color>
+    <color name="ikona_tlo">#1F2A33</color>
+</resources>
