@@ -26,6 +26,8 @@ android {
         targetSdk = 36
         versionCode = major * 10000 + minor * 100 + patch
         versionName = appVersion
+        // Tylko telefony ARM: biblioteki rozpoznawania obrazu są duże.
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
         buildConfigField("String", "UPDATE_REPO", "\"dominikmaslak11/narzedziownik-cnc\"")
     }
 
@@ -76,6 +78,15 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.10.0")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.10.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
+
+    val camera = "1.5.1"
+    implementation("androidx.camera:camera-camera2:$camera")
+    implementation("androidx.camera:camera-lifecycle:$camera")
+    implementation("androidx.camera:camera-view:$camera")
+    implementation("androidx.camera:camera-mlkit-vision:$camera")
+    // Modele wbudowane w aplikację: rozpoznawanie działa bez internetu.
+    implementation("com.google.mlkit:barcode-scanning:17.3.0")
+    implementation("com.google.mlkit:text-recognition:16.0.1")
 
     // Testy ekranów działają na komputerze (Robolectric), tylko dla wersji testowej.
     testImplementation(composeBom)

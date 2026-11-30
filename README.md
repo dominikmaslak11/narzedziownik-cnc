@@ -4,8 +4,10 @@ Aplikacja na Androida pomagająca tokarzom i frezerom CNC dobierać narzędzia s
 
 ## Stan
 
-Wersja 0.2:
+Wersja 0.3:
 
+- skaner kodów (kreskowe, QR, Data Matrix) i cech z etykiet, także ze zdjęcia,
+- pamięć rozpoznanych kodów (tylko na telefonie) i wyszukiwanie online,
 - kreator toczenia, wytaczania i gwintów,
 - dekoder cech ISO (płytki, noże, wytaczaki) i płytek do gwintów z rysunkami,
 - sprawdzanie zgodności płytki z oprawką,
@@ -17,10 +19,15 @@ sprawdź dane producenta płytki.
 
 | Wersja | Zakres |
 |---|---|
-| 0.3 | Skaner: kody kreskowe, QR, Data Matrix, OCR etykiet |
 | 0.4 | Dane katalogowe (na start Sandvik, Iscar, Kennametal), wyszukiwarka |
 | 0.5 | Frezowanie, przecinanie, systemy firmowe |
 | 0.6 | Asystent AI |
+
+## Skaner i prywatność
+
+Obraz z aparatu jest rozpoznawany na telefonie (Google ML Kit); aplikacja nie wysyła zdjęć.
+Biblioteka ML Kit może przesyłać Google dane diagnostyczne o swoim działaniu.
+Wyszukiwanie online otwiera przeglądarkę dopiero po dotknięciu przycisku.
 
 ## Dane katalogowe
 

@@ -3,6 +3,7 @@ package pl.narzedziownik.cnc
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import java.io.File
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -65,8 +66,11 @@ class MainActivity : ComponentActivity() {
     /** Tylko wersja testowa: `am start ... --es ekran DECODER --es cecha WNMG080408`. */
     private fun openForTesting() {
         intent.getStringExtra("cecha")?.let { app.decoderText = it }
+        val photo = intent.getStringExtra("zdjecie")
         val screen = Screen.entries.firstOrNull { it.name == intent.getStringExtra("ekran") } ?: return
         app.open(screen)
+        // Zdjęcie testowe leży w katalogu plików wersji testowej.
+        photo?.let { app.readFrom(this, Uri.fromFile(File(getExternalFilesDir(null), File(it).name))) }
         if (intent.getBooleanExtra("wynik", false)) {
             app.turning.diameter = "80"
             app.turning.step = 6

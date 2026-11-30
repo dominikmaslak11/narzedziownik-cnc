@@ -14,7 +14,13 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.lifecycle.ViewModelProvider
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
+import pl.narzedziownik.cnc.scan.ScannedCode
+import pl.narzedziownik.cnc.ui.AppViewModel
+import pl.narzedziownik.cnc.ui.ScanState
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -55,6 +61,37 @@ class FlowTest {
         tap("Dekoder cech")
         ui.onNodeWithTag("cecha").performTextInput("CCMT09T304")
         shot("dekoder")
+    }
+
+    @Test fun scannedCodeCanBeRememberedAndDecoded() {
+        tap("Kody i napisy")
+        see("Włącz aparat")
+        ui.runOnUiThread {
+            val model = ViewModelProvider(ui.activity)[AppViewModel::class.java]
+            model.scan.add(
+                listOf(ScannedCode("7312345678906", "07312345678906")),
+                listOf("CNMG 120408-PM"), trusted = true,
+            )
+        }
+        see("Nowy kod")
+        ui.onNodeWithTag("kod-cecha").performScrollTo().performTextInput("CNMG 120408-PM")
+        tap("Sandvik")
+        tap("Zapamiętaj kod")
+        see("Znany kod")
+        shot("skaner")
+        back()
+        tap("Zapamiętane pudełka")
+        see("CNMG 120408-PM")
+        ui.onAllNodesWithText("Dekoduj").onFirst().performScrollTo().performClick()
+        see("Co oznacza")
+    }
+
+    @Test fun liveLabelNeedsTwoReadings() {
+        val scan = ScanState()
+        scan.add(emptyList(), listOf("CNMG 120408"), trusted = false)
+        assertTrue(scan.designations.isEmpty())
+        scan.add(emptyList(), listOf("CNMG 120408"), trusted = false)
+        assertEquals(listOf("CNMG 120408"), scan.designations.toList())
     }
 
     @Test fun turningWizardGivesInsertAndHolder() {

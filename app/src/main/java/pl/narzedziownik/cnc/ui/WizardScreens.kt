@@ -135,9 +135,7 @@ private fun InsertCard(title: String, insert: Insert, model: AppViewModel) {
         ShapeDrawing(insert.shape, Modifier.width(140.dp), FIXING.getValue(insert.fixing).hole, insert.radiusMm)
         Text("${insert.shape.title}, krawędź ${insert.edgeLength?.pl()} mm, promień ${insert.radiusMm?.pl()} mm")
         OutlinedButton({
-            model.decoderText = insert.code
-            model.matchText = ""
-            model.open(Screen.DECODER)
+            model.decode(insert.code)
         }) { Text("Szczegóły i oprawki") }
     }
 }

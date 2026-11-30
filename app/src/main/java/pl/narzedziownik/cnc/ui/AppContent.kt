@@ -14,5 +14,7 @@ fun AppContent(model: AppViewModel, warning: String?, onRetry: () -> Unit) {
         Screen.DECODER -> DecoderScreen(model)
         Screen.SHAPES -> ShapesScreen(model::back)
         Screen.CALCULATORS -> CalculatorScreen(model::back)
+        Screen.SCANNER -> ScannerScreen(model)
+        Screen.CODES -> SavedCodesScreen(model)
     }
 }

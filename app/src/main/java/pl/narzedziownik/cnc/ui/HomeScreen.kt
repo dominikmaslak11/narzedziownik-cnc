@@ -23,6 +23,8 @@ fun HomeScreen(warning: String?, onRetry: () -> Unit, onOpen: (Screen) -> Unit) 
         )
         Tiles(
             listOf(
+                Choice(Screen.SCANNER, "Skaner", "Kody i napisy na pudełkach"),
+                Choice(Screen.CODES, "Moje kody", "Zapamiętane pudełka"),
                 Choice(Screen.DECODER, "Dekoder cech", "Płytki, noże, wytaczaki, płytki do gwintów"),
                 Choice(Screen.SHAPES, "Kształty płytek", "Porównaj np. WNMG i CCMT", picture = { ShapeDrawing(Shape.W, Modifier.width(64.dp)) }),
                 Choice(Screen.CALCULATORS, "Kalkulatory", "Obroty, vc, posuw, chropowatość"),
@@ -30,7 +32,6 @@ fun HomeScreen(warning: String?, onRetry: () -> Unit, onOpen: (Screen) -> Unit) 
             onSelect = onOpen,
         )
         Section("W przygotowaniu") {
-            Text("0.3 – skaner kodów i etykiet")
             Text("0.4 – katalogi: Sandvik, Iscar, Kennametal")
         }
     }
