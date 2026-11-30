@@ -23,6 +23,7 @@ fun HomeScreen(warning: String?, onRetry: () -> Unit, onOpen: (Screen) -> Unit) 
         )
         Tiles(
             listOf(
+                Choice(Screen.MATERIALS, "Materiały", "Oznaczenie → grupa i parametry"),
                 Choice(Screen.CATALOG, "Katalog", "Oprawka ↔ płytka z danych producenta"),
                 Choice(Screen.SCANNER, "Skaner", "Kody i napisy na pudełkach"),
                 Choice(Screen.CODES, "Moje kody", "Zapamiętane pudełka"),

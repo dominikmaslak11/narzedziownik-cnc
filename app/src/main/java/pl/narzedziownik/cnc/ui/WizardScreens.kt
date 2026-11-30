@@ -31,6 +31,7 @@ import pl.narzedziownik.cnc.domain.TurningAdvice
 import pl.narzedziownik.cnc.domain.TurningAdvisor
 import pl.narzedziownik.cnc.domain.TurningTask
 import pl.narzedziownik.cnc.domain.parsePositive
+import pl.narzedziownik.cnc.domain.speedGroupFor
 import pl.narzedziownik.cnc.domain.pl
 
 private const val SOURCE_NOTE =
@@ -72,7 +73,7 @@ fun TurningScreen(model: AppViewModel) {
     val titles = listOf(
         "Gdzie toczysz?", "Jaki materiał?", "Jaki kształt?", "Jaka obróbka?", "Jak sztywno?", "Wymiary", "Propozycja",
     )
-    fun next() { form.step++ }
+    fun next() = form.next()
     Page("${titles[form.step]}  (${form.step + 1}/${titles.size})", model::back, scrollKey = form.step) {
         when (form.step) {
             0 -> Tiles(
@@ -81,13 +82,20 @@ fun TurningScreen(model: AppViewModel) {
                     Choice(true, "Wewnątrz", "Wytaczak"),
                 ),
             ) { form.internal = it; next() }
-            1 -> Materials {
+            1 -> {
+                if (!model.materials.isEmpty) {
+                    OutlinedButton({ model.open(Screen.MATERIALS) }, Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
+                        Text("Znam oznaczenie materiału – wyszukaj")
+                    }
+                }
+                Materials {
                 form.material = it
                 // Prędkości zależą od materiału, więc wcześniejszy wybór traci ważność.
                 form.speedMaker = null
                 form.speedGroup = null
                 form.speed = null
                 next()
+                }
             }
             2 -> Tiles(
                 Contour.entries.map { contour ->
@@ -149,8 +157,16 @@ private fun InsertCard(title: String, insert: Insert, model: AppViewModel) {
     }
 }
 
+/** Przypomnienie, z jakiego oznaczenia wynika grupa materiałowa. */
+@Composable
+private fun PresetMaterial(model: AppViewModel) {
+    val preset = model.turning.preset ?: return
+    Text("Materiał: ${preset.title} → grupa ${preset.group}", style = MaterialTheme.typography.titleMedium)
+}
+
 @Composable
 private fun TurningResult(task: TurningTask, advice: TurningAdvice, model: AppViewModel) {
+    PresetMaterial(model)
     advice.warnings.forEach { Warning(it) }
     advice.insert?.let { InsertCard("Płytka", it, model) }
     CatalogSpeeds(task, advice, model)
@@ -200,8 +216,19 @@ private fun CatalogSpeeds(task: TurningTask, advice: TurningAdvice, model: AppVi
         val maker = form.speedMaker ?: return@Section
         val group = form.speedGroup
         if (group == null) {
+            val all = speeds.groups(task.material, maker)
+            // Grupy Iscar mają własną numerację, więc zawężamy tylko listę Kennametal.
+            val listed = form.preset?.group?.takeIf { maker == "Kennametal" }
+            val code = listed?.let(::speedGroupFor)
+            val matching = if (code == null) emptyList() else all.filter { it.covers(code) }
+            if (listed != null && matching.isEmpty()) {
+                Warning(
+                    "Nie dopasowuję automatycznie prędkości do grupy $listed. Wybierz tabelę tylko wtedy, " +
+                        "gdy jej twardość lub skład zgadza się z Twoim materiałem.",
+                )
+            }
             Text("Który materiał?")
-            Tiles(speeds.groups(task.material, maker).map { Choice(it, it.title) }, columns = 1) { form.speedGroup = it }
+            Tiles(matching.ifEmpty { all }.map { Choice(it, it.title) }, columns = 1) { form.speedGroup = it }
             return@Section
         }
         Text(group.title, style = MaterialTheme.typography.titleMedium)

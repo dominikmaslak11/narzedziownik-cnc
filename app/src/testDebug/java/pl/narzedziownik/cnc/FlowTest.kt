@@ -137,6 +137,43 @@ class FlowTest {
         shot("predkosc")
     }
 
+    @Test fun materialSearchLeadsToWizardWithMatchingSpeeds() {
+        val model = ui.runOnUiThread { ViewModelProvider(ui.activity)[AppViewModel::class.java] }
+        fun load(data: String, ready: () -> Boolean) {
+            ui.runOnUiThread { model.importCatalog { data } }
+            ui.waitUntil(10_000) { shadowOf(Looper.getMainLooper()).idle(); ready() }
+        }
+        load(
+            """{"kind":"materials","maker":"Kennametal","source":"t.pdf","rows":[
+               {"group":"M2","number":"9.9992","DIN":"X test","page":5}]}""",
+        ) { !model.materials.isEmpty }
+        load(
+            """{"kind":"speeds","sources":{"Kennametal":"t.pdf"},"rows":[
+               {"maker":"Kennametal","iso":"M","group":"M1","material":"a","grade":"G1","start":100,"page":9},
+               {"maker":"Kennametal","iso":"M","group":"M2","material":"b","grade":"G2","start":120,"page":9}]}""",
+        ) { !model.speeds.isEmpty }
+        tap("Oznaczenie → grupa")
+        ui.onNodeWithTag("material").performTextInput("9.9992")
+        see("M2 – nierdzewna austenityczna")
+        shot("material")
+        tap("Dobierz narzędzie do toczenia")
+        tap("Zewnątrz")
+        // Pytanie o materiał jest pominięte, a „wstecz” wraca od razu do pierwszego.
+        see("Jaki kształt?")
+        back()
+        see("Gdzie toczysz?")
+        tap("Zewnątrz")
+        tap("Wałek i czoło")
+        tap("Średnia")
+        tap("Sztywne mocowanie")
+        ui.onNodeWithText("Średnica toczona [mm]").performTextInput("50")
+        tap("Dobierz narzędzie")
+        see("grupa M2")
+        tap("Kennametal")
+        see("M2 – nierdzewna")
+        assertTrue(ui.onAllNodesWithText("M1 – nierdzewna", substring = true).fetchSemanticsNodes().isEmpty())
+    }
+
     @Test fun scannedCodeCanBeRememberedAndDecoded() {
         tap("Kody i napisy")
         see("Włącz aparat")

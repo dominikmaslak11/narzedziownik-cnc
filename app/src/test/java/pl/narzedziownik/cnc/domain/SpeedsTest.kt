@@ -31,6 +31,8 @@ class SpeedsTest {
         assertEquals("N5 – tworzywa, guma, włókno szklane (str. 4)", plastic.title)
         assertEquals(150.0, s.grades(plastic).single().startSpeed(true), 1e-9)
         assertTrue(s.makers(Material.H).isEmpty())
+        assertTrue(group.covers("6") && !group.covers("P6"))
+        assertTrue(SpeedGroup("Kennametal", "P0/P1", "", "", 1).covers("P1"))
     }
 
     @Test fun rejectsImpossibleSpeeds() {
@@ -39,6 +41,12 @@ class SpeedsTest {
             range.replace("\"min\":100,", ""),
             start.replace("150", "0"),
         ).forEach { assertThrows(JSONException::class.java) { Speeds.parse(file(it)) } }
+    }
+
+    @Test fun listGroupsMapToSpeedTablesOnlyWhenSafe() {
+        assertEquals("P4", speedGroupFor("P4"))
+        assertEquals("N1", speedGroupFor("N2"))
+        listOf("N1", "H1", "H4").forEach { assertEquals(it, null, speedGroupFor(it)) }
     }
 
     /** Tylko lokalnie: PREDKOSCI=plik.json. */

@@ -38,11 +38,13 @@ import pl.narzedziownik.cnc.domain.KnownCode
 import pl.narzedziownik.cnc.scan.readPhoto
 import pl.narzedziownik.cnc.domain.Contour
 import pl.narzedziownik.cnc.domain.Material
+import pl.narzedziownik.cnc.domain.MaterialEntry
+import pl.narzedziownik.cnc.domain.Materials
 import pl.narzedziownik.cnc.domain.Stage
 import pl.narzedziownik.cnc.domain.ThreadSpec
 import pl.narzedziownik.cnc.domain.ThreadStandard
 
-enum class Screen { HOME, WIZARD, TURNING, THREAD, DECODER, SHAPES, CALCULATORS, SCANNER, CODES, CATALOG, ITEM }
+enum class Screen { HOME, WIZARD, TURNING, THREAD, DECODER, SHAPES, CALCULATORS, SCANNER, CODES, CATALOG, ITEM, MATERIALS }
 
 /** Odpowiedzi kreatora toczenia. [step] to numer bieżącego pytania. */
 class TurningForm {
@@ -55,9 +57,19 @@ class TurningForm {
     var diameter by mutableStateOf("")
     var overhang by mutableStateOf("")
     var maxRpm by mutableStateOf("")
+    /** Materiał wskazany po oznaczeniu; null, gdy grupę wybrano kaflem. */
+    var preset by mutableStateOf<MaterialEntry?>(null)
     var speedMaker by mutableStateOf<String?>(null)
     var speedGroup by mutableStateOf<SpeedGroup?>(null)
     var speed by mutableStateOf<CuttingSpeed?>(null)
+
+    fun next() {
+        step += if (preset != null && step == 0) 2 else 1
+    }
+
+    fun previous() {
+        step -= if (preset != null && step == 2) 2 else 1
+    }
 }
 
 class ThreadForm {
@@ -94,6 +106,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var speeds by mutableStateOf(Speeds.EMPTY)
         private set
+    var materials by mutableStateOf(Materials.EMPTY)
+        private set
+    var materialQuery by mutableStateOf("")
     var catalogLoading by mutableStateOf(true)
         private set
     var catalogMessage by mutableStateOf<String?>(null)
@@ -112,24 +127,25 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         open(Screen.CATALOG)
     }
 
-    private fun loadData(): Pair<Catalog, Speeds> = catalogDir.listFiles { f -> f.extension == "json" }.orEmpty()
+    /** Wszystkie zapisane pliki; uszkodzone są pomijane. */
+    private fun loadData(): List<DataFile> = catalogDir.listFiles { f -> f.extension == "json" }.orEmpty()
         .sortedBy { it.name }
-        .fold(Catalog.EMPTY to Speeds.EMPTY) { (catalog, speeds), file ->
+        .mapNotNull { file ->
             try {
-                val data = DataFile.parse(file.readText())
-                catalog + data.catalog to speeds + data.speeds
+                DataFile.parse(file.readText())
             } catch (e: Exception) {
                 Log.w("Katalog", "Pomijam uszkodzony plik ${file.name}", e)
-                catalog to speeds
+                null
             }
         }
 
     /** Używane tylko przez wersję testową. */
     var onDataLoaded: () -> Unit = {}
 
-    private fun show(data: Pair<Catalog, Speeds>) {
-        catalog = data.first
-        speeds = data.second
+    private fun show(files: List<DataFile>) {
+        catalog = files.fold(Catalog.EMPTY) { all, f -> all + f.catalog }
+        speeds = files.fold(Speeds.EMPTY) { all, f -> all + f.speeds }
+        materials = files.fold(Materials.EMPTY) { all, f -> all + f.materials }
         onDataLoaded()
     }
 
@@ -243,6 +259,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         catalogDir.deleteRecursively()
         catalog = Catalog.EMPTY
         speeds = Speeds.EMPTY
+        materials = Materials.EMPTY
         items.clear()
     }
 
@@ -305,10 +322,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         stack.add(screen)
     }
 
+    /** Kreator toczenia z materiałem wybranym z listy; pytanie o materiał jest wtedy pomijane. */
+    fun startTurning(entry: MaterialEntry) {
+        open(Screen.TURNING)
+        turning.material = entry.material
+        turning.preset = entry
+    }
+
     /** Cofa pytanie w kreatorze albo wraca na poprzedni ekran. */
     fun back() {
         when {
-            screen == Screen.TURNING && turning.step > 0 -> turning.step--
+            screen == Screen.TURNING && turning.step > 0 -> turning.previous()
             screen == Screen.THREAD && thread.step > 0 -> thread.step--
             canGoBack -> if (stack.removeAt(stack.lastIndex) == Screen.ITEM) items.removeLastOrNull()
         }

@@ -31,28 +31,49 @@ data class SpeedGroup(val maker: String, val group: String, val material: String
     val title: String
         get() {
             if (maker != "Kennametal") return "$group – $material"
-            val name = KENNAMETAL_GROUPS[group] ?: material
+            val name = when (group) {
+                "H1" -> "stal i żeliwo hartowane 48–65 HRC"
+                "N1" -> "aluminium do 12,2% Si"
+                else -> kennametalGroupName(group) ?: material
+            }
             val wiper = if ("Wiper" in section) ", płytki wiper" else ""
             return "$group – $name$wiper (str. $page)"
         }
 
-    private companion object {
-        /** Opisy własne; pełna nazwa z katalogu jest pokazywana pod spodem. */
-        val KENNAMETAL_GROUPS = mapOf(
-            "P0/P1" to "stal niskowęglowa i automatowa", "P1" to "stal niskowęglowa i automatowa",
-            "P2" to "stal średnio- i wysokowęglowa", "P3" to "stal stopowa i narzędziowa do 330 HB",
-            "P4" to "stal stopowa i narzędziowa 340–450 HB", "P5" to "nierdzewna ferryt./martenz./PH do 330 HB",
-            "P6" to "nierdzewna ferryt./martenz./PH 340–450 HB", "M1" to "nierdzewna austenityczna",
-            "M2" to "nierdzewna austenityczna", "M3" to "nierdzewna duplex", "K1" to "żeliwo szare",
-            "K2" to "żeliwo sferoidalne i ciągliwe, niższa wytrzymałość",
-            "K3" to "żeliwo sferoidalne i ciągliwe, wyższa wytrzymałość", "N1" to "aluminium do 12,2% Si",
-            "N3" to "aluminium powyżej 12,2% Si", "N4" to "miedź, mosiądz, cynk", "N5" to "tworzywa, guma, włókno szklane",
-            "N6" to "węgiel, grafit, kevlar", "N7" to "kompozyty na osnowie aluminium", "N8" to "stopy cyny",
-            "S1" to "superstopy na bazie żelaza", "S2" to "superstopy na bazie kobaltu", "S3" to "superstopy na bazie niklu",
-            "S4" to "tytan i stopy tytanu", "H1" to "stal i żeliwo hartowane",
-        )
-    }
+    /** Czy tabela dotyczy grupy [code]; zapis „P0/P1” obejmuje obie. */
+    fun covers(code: String) = code in group.split("/")
 }
+
+/**
+ * Grupa w tabelach prędkości odpowiadająca grupie z listy materiałów. Katalog numeruje je różnie:
+ * na liście aluminium do 12,2% Si to N2, w prędkościach N1; stale hartowane dzieli lista na H1–H4,
+ * a prędkości mają jedną tabelę 48–65 HRC. null = nie wolno dopasowywać automatycznie.
+ */
+fun speedGroupFor(listGroup: String): String? = when {
+    listGroup == "N2" -> "N1"
+    listGroup == "N1" || listGroup.startsWith("H") -> null
+    else -> listGroup
+}
+
+/** Polskie nazwy grup z katalogu Kennametal (opisy własne). */
+fun kennametalGroupName(group: String): String? = KENNAMETAL_GROUPS[group]
+
+private val KENNAMETAL_GROUPS = mapOf(
+    "P0/P1" to "stal niskowęglowa i automatowa", "P0" to "stal niskowęglowa, długi wiór",
+    "P1" to "stal niskowęglowa i automatowa", "P2" to "stal średnio- i wysokowęglowa",
+    "P3" to "stal stopowa i narzędziowa do 330 HB", "P4" to "stal stopowa i narzędziowa 340–450 HB",
+    "P5" to "nierdzewna ferryt./martenz./PH do 330 HB", "P6" to "nierdzewna ferryt./martenz./PH 340–450 HB",
+    "M1" to "nierdzewna austenityczna", "M2" to "nierdzewna austenityczna o wyższej wytrzymałości i staliwa",
+    "M3" to "nierdzewna duplex", "K1" to "żeliwo szare",
+    "K2" to "żeliwo sferoidalne i ciągliwe, niższa wytrzymałość",
+    "K3" to "żeliwo sferoidalne i ciągliwe, wyższa wytrzymałość", "N1" to "aluminium przerabiane plastycznie",
+    "N2" to "aluminium do 12,2% Si i stopy magnezu", "N3" to "aluminium powyżej 12,2% Si",
+    "N4" to "miedź, mosiądz, cynk", "N5" to "tworzywa, guma, włókno szklane", "N6" to "węgiel, grafit, kompozyty",
+    "N7" to "kompozyty na osnowie aluminium", "N8" to "stopy cyny", "S1" to "superstopy na bazie żelaza",
+    "S2" to "superstopy na bazie kobaltu", "S3" to "superstopy na bazie niklu", "S4" to "tytan i stopy tytanu",
+    "H1" to "materiały hartowane 44–48 HRC", "H2" to "materiały hartowane 48–55 HRC",
+    "H3" to "materiały hartowane 56–60 HRC", "H4" to "materiały hartowane powyżej 60 HRC",
+)
 
 class Speeds(val rows: List<CuttingSpeed>) {
     val isEmpty get() = rows.isEmpty()

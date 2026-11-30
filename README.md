@@ -4,8 +4,9 @@ Aplikacja na Androida pomagająca tokarzom i frezerom CNC dobierać narzędzia s
 
 ## Stan
 
-Wersja 0.6:
+Wersja 0.7:
 
+- wyszukiwarka materiałów: oznaczenie z różnych norm → grupa, opis i prędkości w kreatorze,
 - automatyczne pobieranie danych z prywatnego repozytorium (token tylko do odczytu, szyfrowany na telefonie),
 - prędkości skrawania z katalogów (Iscar, Kennametal) w kreatorze toczenia, z numerem strony,
 - katalog: wyszukiwanie oprawek i płytek oraz dopasowanie według płytki wzorcowej (dane wczytywane z pliku),
