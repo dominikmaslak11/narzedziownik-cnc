@@ -169,9 +169,34 @@ class FlowTest {
         ui.onNodeWithText("Średnica toczona [mm]").performTextInput("50")
         tap("Dobierz narzędzie")
         see("grupa M2")
-        tap("Kennametal")
+        // Dokładny napis: tytuł sekcji łamaczy też zawiera nazwę producenta.
+        ui.onNodeWithText("Kennametal").performScrollTo().performClick()
         see("M2 – nierdzewna")
         assertTrue(ui.onAllNodesWithText("M1 – nierdzewna", substring = true).fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test fun wizardShowsBreakerRangesWithWarning() {
+        val model = ui.runOnUiThread { ViewModelProvider(ui.activity)[AppViewModel::class.java] }
+        val data = """{"kind":"chipbreakers","maker":"Kennametal","source":"t.pdf","rows":[
+            {"style":"MG-TT","operation":"medium machining","family":"Kenloc","materials":["P"],
+             "f_min":0.2,"f_max":0.4,"ap_min":1.0,"ap_max":9.0,"page":7}]}"""
+        ui.runOnUiThread { model.importCatalog { data } }
+        ui.waitUntil(10_000) { shadowOf(Looper.getMainLooper()).idle(); !model.breakers.isEmpty }
+        tap("Kreator narzędzia")
+        tap("Toczenie i wytaczanie")
+        tap("Zewnątrz")
+        tap("P – Stal")
+        tap("Wałek i czoło")
+        tap("Średnia")
+        tap("Sztywne mocowanie")
+        ui.onNodeWithText("Średnica toczona [mm]").performTextInput("50")
+        tap("Dobierz narzędzie")
+        tap("MG-TT")
+        see("0,2–0,4 mm/obr")
+        see("0,3 mm/obr")
+        see("nie bierz więcej niż")
+        see("strona 7 pliku PDF")
+        shot("lamacz")
     }
 
     @Test fun scannedCodeCanBeRememberedAndDecoded() {

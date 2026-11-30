@@ -14,6 +14,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import pl.narzedziownik.cnc.domain.Breaker
+import pl.narzedziownik.cnc.domain.Breakers
 import pl.narzedziownik.cnc.domain.Catalog
 import pl.narzedziownik.cnc.domain.CatalogItem
 import pl.narzedziownik.cnc.domain.CuttingSpeed
@@ -62,6 +64,7 @@ class TurningForm {
     var speedMaker by mutableStateOf<String?>(null)
     var speedGroup by mutableStateOf<SpeedGroup?>(null)
     var speed by mutableStateOf<CuttingSpeed?>(null)
+    var breaker by mutableStateOf<Breaker?>(null)
 
     fun next() {
         step += if (preset != null && step == 0) 2 else 1
@@ -108,6 +111,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var materials by mutableStateOf(Materials.EMPTY)
         private set
+    var breakers by mutableStateOf(Breakers.EMPTY)
+        private set
     var materialQuery by mutableStateOf("")
     var catalogLoading by mutableStateOf(true)
         private set
@@ -146,6 +151,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         catalog = files.fold(Catalog.EMPTY) { all, f -> all + f.catalog }
         speeds = files.fold(Speeds.EMPTY) { all, f -> all + f.speeds }
         materials = files.fold(Materials.EMPTY) { all, f -> all + f.materials }
+        breakers = files.fold(Breakers.EMPTY) { all, f -> all + f.breakers }
         onDataLoaded()
     }
 
@@ -260,6 +266,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         catalog = Catalog.EMPTY
         speeds = Speeds.EMPTY
         materials = Materials.EMPTY
+        breakers = Breakers.EMPTY
         items.clear()
     }
 

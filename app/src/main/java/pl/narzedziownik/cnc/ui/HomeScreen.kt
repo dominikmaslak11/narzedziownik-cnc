@@ -34,7 +34,7 @@ fun HomeScreen(warning: String?, onRetry: () -> Unit, onOpen: (Screen) -> Unit) 
             onSelect = onOpen,
         )
         Section("W przygotowaniu") {
-            Text("Posuwy z katalogów, płytki Iscar i Kennametal")
+            Text("Płytki i oprawki Iscar i Kennametal")
         }
     }
 }

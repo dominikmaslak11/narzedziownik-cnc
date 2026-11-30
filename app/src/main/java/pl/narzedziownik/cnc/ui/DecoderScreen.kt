@@ -69,6 +69,19 @@ fun DecoderScreen(model: AppViewModel) {
         if (result is Holder) ShapeDrawing(result.shape, Modifier.width(150.dp))
         Section("Co oznacza") { Facts(result.details) }
         if (result !is ThreadInsert) CatalogButton(model, result.code)
+        if (result is Insert) model.breakers.forInsert(result).forEach { breaker ->
+            Section("Łamacz ${breaker.style} – tylko płytki Kennametal") {
+                breaker.cautions(result).forEach { Warning(it) }
+                Facts(
+                    listOf(
+                        "Posuw f" to "${breaker.feed.text(3)} mm/obr",
+                        "Głębokość skrawania ap" to "${breaker.depth.text()} mm",
+                        "Materiały" to breaker.materials.joinToString(", "),
+                        "Źródło" to "strona ${breaker.page} pliku PDF",
+                    ),
+                )
+            }
+        }
         when (result) {
             is Insert -> {
                 Section("Sprawdź, czy pasuje do oprawki") {

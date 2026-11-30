@@ -94,6 +94,7 @@ fun TurningScreen(model: AppViewModel) {
                 form.speedMaker = null
                 form.speedGroup = null
                 form.speed = null
+                form.breaker = null
                 next()
                 }
             }
@@ -115,7 +116,7 @@ fun TurningScreen(model: AppViewModel) {
                     Choice(Stage.FINISH, "Wykańczająca", "Wymiar i gładkość"),
                 ),
                 columns = 1,
-            ) { form.stage = it; next() }
+            ) { form.stage = it; form.breaker = null; next() }
             4 -> Tiles(
                 listOf(
                     Choice(false, "Stabilnie", "Sztywne mocowanie, ciągły skraw"),
@@ -169,6 +170,7 @@ private fun TurningResult(task: TurningTask, advice: TurningAdvice, model: AppVi
     PresetMaterial(model)
     advice.warnings.forEach { Warning(it) }
     advice.insert?.let { InsertCard("Płytka", it, model) }
+    CatalogBreakers(task, advice, model)
     CatalogSpeeds(task, advice, model)
     Section("Gatunek i oprawka") {
         Facts(
@@ -192,6 +194,40 @@ private fun TurningResult(task: TurningTask, advice: TurningAdvice, model: AppVi
         Text(SOURCE_NOTE, style = MaterialTheme.typography.bodySmall)
     }
     advice.alternative?.let { InsertCard("Zamiennie", it, model) }
+}
+
+/** Posuw i głębokość dla łamacza wióra dobranego do materiału, obróbki i rodzaju płytki. */
+@Composable
+private fun CatalogBreakers(task: TurningTask, advice: TurningAdvice, model: AppViewModel) {
+    val insert = advice.insert ?: return
+    if (model.breakers.isEmpty) return
+    val form = model.turning
+    Section("Posuw i głębokość z katalogu (Kennametal)") {
+        val options = model.breakers.suggest(task.material, task.stage, !insert.negative)
+        if (options.isEmpty()) {
+            Text("Wczytany katalog nie ma łamacza dla tego materiału, obróbki i rodzaju płytki.")
+            return@Section
+        }
+        Text("Który łamacz wióra?")
+        Tiles(
+            options.map { Choice(it, it.style, if (it.wiper) "wiper (wygładzający)" else it.note) },
+            selected = form.breaker,
+        ) { form.breaker = it }
+        val breaker = form.breaker?.takeIf { it in options } ?: return@Section
+        breaker.cautions(insert).forEach { Warning(it) }
+        Facts(
+            buildList {
+                add("Posuw f" to "${breaker.feed.text(3)} mm/obr")
+                add("Posuw na start (środek zakresu)" to "${breaker.startFeed.pl(3)} mm/obr")
+                add("Głębokość skrawania ap" to "${breaker.depth.text()} mm")
+                add("Źródło" to "${breaker.maker}, ${breaker.catalog}, strona ${breaker.page} pliku PDF")
+            },
+        )
+        Text(
+            "Zakresy dotyczą geometrii Kennametal. Płytka innego producenta ma własne wartości na pudełku.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+    }
 }
 
 /** Wybór: producent, grupa materiału, gatunek; wynik to prędkość i obroty z numerem strony. */
@@ -249,7 +285,9 @@ private fun CatalogSpeeds(task: TurningTask, advice: TurningAdvice, model: AppVi
                     "Obroty n" to "${rpm.pl(0)} obr/min" +
                         if (rpm < wanted) " (limit maszyny, vc ${Calc.cuttingSpeed(rpm, task.diameter).pl(0)} m/min)" else "",
                 )
-                add("Posuw minutowy przy f ${advice.startFeed.pl()} (orientacyjnym)" to "${Calc.feedPerMinute(advice.startFeed, rpm).pl(0)} mm/min")
+                val feed = form.breaker?.startFeed ?: advice.startFeed
+                val origin = if (form.breaker == null) "orientacyjnym" else "z katalogu łamaczy"
+                add("Posuw minutowy przy f ${feed.pl(3)} ($origin)" to "${Calc.feedPerMinute(feed, rpm).pl(0)} mm/min")
                 add("Źródło" to "${speed.maker}, ${speed.catalog}, strona ${speed.page} pliku PDF")
             },
         )

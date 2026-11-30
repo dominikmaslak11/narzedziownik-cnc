@@ -4,8 +4,9 @@ Aplikacja na Androida pomagająca tokarzom i frezerom CNC dobierać narzędzia s
 
 ## Stan
 
-Wersja 0.7:
+Wersja 0.8:
 
+- posuw i głębokość skrawania dla łamaczy wióra Kennametal (w kreatorze i dekoderze),
 - wyszukiwarka materiałów: oznaczenie z różnych norm → grupa, opis i prędkości w kreatorze,
 - automatyczne pobieranie danych z prywatnego repozytorium (token tylko do odczytu, szyfrowany na telefonie),
 - prędkości skrawania z katalogów (Iscar, Kennametal) w kreatorze toczenia, z numerem strony,
@@ -25,7 +26,7 @@ sprawdź dane producenta płytki.
 
 | Wersja | Zakres |
 |---|---|
-| 0.5.x | Posuwy i głębokości skrawania, płytki i oprawki Iscar i Kennametal |
+| 0.9 | Płytki i oprawki Iscar i Kennametal |
 | 0.5 | Frezowanie, przecinanie, systemy firmowe |
 | 0.6 | Asystent AI |
 
