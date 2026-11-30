@@ -12,6 +12,10 @@ sealed interface Link {
         override val label get() = "${item.code}  (${item.maker})"
     }
 
+    data class ToHorn(val tool: HornTool) : Link {
+        override val label get() = "${tool.code}  (Horn)"
+    }
+
     data class ToDecoder(val code: String) : Link {
         override val label get() = "Dekoduj $code"
     }
@@ -23,7 +27,12 @@ sealed interface Link {
 
 data class Reply(val text: String, val links: List<Link> = emptyList())
 
-data class Knowledge(val drills: Drills, val catalog: Catalog, val materials: Materials)
+data class Knowledge(
+    val drills: Drills,
+    val catalog: Catalog,
+    val materials: Materials,
+    val horn: Horn = Horn.EMPTY,
+)
 
 /**
  * Prosty asystent: rozpoznaje słowa kluczowe i liczby, a odpowiada wyłącznie z wczytanych danych.
@@ -34,6 +43,7 @@ object Assistant {
         "• wiertło TCAP 25 – pasujące płytki\n" +
         "• wiertło fi 8 węglik z chłodzeniem głębokość 40\n" +
         "• płytki SOMT 09 – jakie wiertło\n" +
+        "• rowek w otworze 12 szerokość 2 głębokość 1\n" +
         "• materiał 1.4301\n" +
         "• gwint M20\n" +
         "• obroty vc 180 fi 50\n" +
@@ -45,6 +55,8 @@ object Assistant {
         val text = plain(message)
         if (text.isBlank()) return Reply(HELP)
         return speed(text)
+            ?: hornCode(message, knowledge.horn)
+            ?: hornTask(text, knowledge.horn)
             ?: family(text, knowledge.drills)
             ?: drillByDiameter(text, knowledge.drills)
             ?: material(message, text, knowledge.materials)
@@ -66,6 +78,58 @@ object Assistant {
             return Reply("Do obrotów potrzebuję prędkości i średnicy, np. „obroty vc 180 fi 50”.")
         }
         return Reply("Dla vc ${vc.pl()} m/min i ⌀ ${d.pl()} mm: n = ${Calc.rpm(vc, d).pl(0)} obr/min.")
+    }
+
+    /** Numer Horna ma kropki, np. R105.2108.003.0.2 albo B105.0016.01. */
+    private fun hornCode(message: String, horn: Horn): Reply? {
+        val code = Regex("""[A-Za-z]{0,4}\d{2,3}\.[A-Za-z0-9.]{3,}""").find(message)?.value ?: return null
+        val found = horn.search(code.trimEnd('.'))
+        if (found.isEmpty()) return null
+        val lines = found.take(3).map { tool ->
+            val matching = horn.matching(tool)
+            val title = if (tool.isHolder) "płytki" else "oprawki"
+            "${tool.code} → $title: " + matching.take(LIMIT).joinToString(", ") { it.code }.ifEmpty { "brak w danych" } +
+                if (matching.size > LIMIT) " i ${matching.size - LIMIT} innych" else ""
+        }
+        val links = found.take(3).flatMap { listOf(it) + horn.matching(it).take(3) }.distinct()
+        return Reply(lines.joinToString("\n"), links.map { Link.ToHorn(it) })
+    }
+
+    /** Rowek, podcięcie albo gwint w otworze, np. „kanałek w otworze 12 szerokość 2”. */
+    private fun hornTask(text: String, horn: Horn): Reply? {
+        val groove = Regex("""rowek|rowk|kanalek|kanalk""").containsMatchIn(text)
+        val undercut = Regex("""podci""").containsMatchIn(text)
+        if (!groove && !undercut && "horn" !in text) return null
+        if (horn.isEmpty) return Reply("Nie ma wczytanych danych Horn.")
+        val task = when {
+            undercut -> HornTask.UNDERCUT
+            "czol" in text -> HornTask.FACE
+            "promien" in text -> HornTask.RADIUS_GROOVE
+            "gwint" in text -> HornTask.THREAD
+            else -> HornTask.GROOVE
+        }
+        fun value(pattern: String) = Regex(pattern).find(text)?.groupValues?.get(1)?.toDoubleOrNull()
+        val bore = value("""(?:otwor\w*|srednic\w*|fi|ø|⌀)\s*(?:fi|ø|⌀)?\s*(\d+(?:\.\d+)?)""")
+            ?: return Reply("Podaj średnicę otworu, np. „rowek w otworze 12 szerokość 2”.")
+        val width = value("""(?:szer\w*\.?|\bw\s*=?)\s*(\d+(?:\.\d+)?)""")
+        val depth = value("""(?:glebok\w*|gleb\.?)\s*(\d+(?:\.\d+)?)""")
+        val query = HornQuery(task, bore, width.takeIf { task.usesWidth }, depth)
+        val found = horn.find(query)
+        val conditions = "${task.title.lowercase()}, otwór ⌀ ${bore.pl()}" +
+            (query.width?.let { ", szerokość ${it.pl()}" } ?: "") + (depth?.let { ", głębokość ${it.pl()}" } ?: "")
+        if (found.isEmpty()) {
+            val widths = horn.widths(query)
+            return Reply(
+                "Brak płytki Horn Supermini/Mini: $conditions." +
+                    if (widths.isEmpty()) "" else " Dostępne szerokości: ${widths.joinToString("; ") { it.pl() }}.",
+            )
+        }
+        val list = found.take(LIMIT).joinToString("\n") { tool ->
+            tool.code + " – otwór od ${tool.minBore?.pl()}" + (tool.width?.let { ", w ${it.pl()}" } ?: "") +
+                (tool.maxDepth?.let { ", do ${it.pl()} głęb." } ?: "")
+        }
+        val missing = if (task.usesWidth && width == null) "\nPodaj szerokość, żeby zawęzić wybór." else ""
+        return Reply("Horn: ${found.size} płytek ($conditions):\n$list$missing", found.take(LIMIT).map { Link.ToHorn(it) })
     }
 
     private fun diameter(text: String): Double? =

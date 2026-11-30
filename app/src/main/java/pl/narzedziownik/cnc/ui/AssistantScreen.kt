@@ -21,7 +21,7 @@ import pl.narzedziownik.cnc.domain.Link
 @Composable
 fun AssistantScreen(model: AppViewModel) {
     // Pole pytania jest na górze, a najnowsza rozmowa zaraz pod nim.
-    Page("Asystent (eksperyment)", model::back) {
+    Page("Asystent", model::back) {
         OutlinedTextField(
             model.question, { model.question = it }, Modifier.fillMaxWidth().testTag("pytanie"),
             label = { Text("Napisz, czego szukasz") },

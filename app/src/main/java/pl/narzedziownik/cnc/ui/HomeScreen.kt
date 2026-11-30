@@ -18,7 +18,7 @@ fun HomeScreen(warning: String?, onRetry: () -> Unit, onOpen: (Screen) -> Unit) 
             TextButton(onRetry) { Text("Sprawdź ponownie") }
         }
         Tiles(
-            listOf(Choice(Screen.ASSISTANT, "Asystent (eksperyment)", "Napisz, czego szukasz")),
+            listOf(Choice(Screen.ASSISTANT, "Asystent", "Napisz, czego szukasz")),
             columns = 1, onSelect = onOpen,
         )
         Tiles(
@@ -28,6 +28,7 @@ fun HomeScreen(warning: String?, onRetry: () -> Unit, onOpen: (Screen) -> Unit) 
         Tiles(
             listOf(
                 Choice(Screen.DRILLS, "Wiertła", "Węglikowe, głowice i płytki"),
+                Choice(Screen.HORN, "Rowki w otworach", "Horn Supermini i Mini"),
                 Choice(Screen.MATERIALS, "Materiały", "Oznaczenie → grupa i parametry"),
                 Choice(Screen.CATALOG, "Katalog", "Oprawka ↔ płytka z danych producenta"),
                 Choice(Screen.SCANNER, "Skaner", "Kody i napisy na pudełkach"),
@@ -39,7 +40,7 @@ fun HomeScreen(warning: String?, onRetry: () -> Unit, onOpen: (Screen) -> Unit) 
             onSelect = onOpen,
         )
         Section("W przygotowaniu") {
-            Text("Gwinty, parametry wiercenia, kolejne katalogi")
+            Text("Parametry wiercenia i gwintowania, kolejne katalogi")
         }
     }
 }

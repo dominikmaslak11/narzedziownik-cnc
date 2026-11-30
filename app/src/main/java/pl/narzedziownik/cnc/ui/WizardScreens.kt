@@ -61,6 +61,7 @@ fun WizardScreen(model: AppViewModel) {
                 Choice(Screen.TURNING, "Toczenie i wytaczanie", "Płytka, nóż, parametry", picture = { ShapeDrawing(Shape.C) }),
                 Choice(Screen.THREAD, "Gwint", "M, MF, UNC, UNF, G"),
                 Choice(Screen.DRILLS, "Wiertło", "Średnica, głębokość, chłodzenie"),
+                Choice(Screen.HORN, "Rowek w otworze", "Podcięcia i kanałki, Horn"),
             ),
             onSelect = model::open,
         )

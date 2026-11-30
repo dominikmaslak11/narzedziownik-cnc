@@ -239,6 +239,27 @@ class FlowTest {
         see("Wyczyść rozmowę")
     }
 
+    @Test fun hornGrooveSearchAndHolder() {
+        val model = ui.runOnUiThread { ViewModelProvider(ui.activity)[AppViewModel::class.java] }
+        val data = """{"kind":"horn","maker":"Horn","source":"t.pdf","items":[
+          {"type":"insert","code":"R998.0200.T","operations":["rowek wewnętrzny"],"seats":["998001"],"w":"2","tmax":"2","Dmin":"8","page":1},
+          {"type":"holder","code":"B998.0012.T","operations":[],"seats":["998001"],"d":"12","page":2}]}"""
+        ui.runOnUiThread { model.importCatalog { data } }
+        ui.waitUntil(10_000) { shadowOf(Looper.getMainLooper()).idle(); !model.horn.isEmpty }
+        tap("Horn Supermini i Mini")
+        ui.onNodeWithText("Średnica otworu [mm]").performScrollTo().performTextInput("12")
+        ui.onNodeWithText("Szerokość rowka [mm]").performScrollTo().performTextInput("2")
+        shot("horn")
+        tap("R998.0200.T")
+        see("Pasujące oprawki (1)")
+        tap("B998.0012.T")
+        see("Pasujące płytki (1)")
+        back()
+        see("Pasujące oprawki (1)")
+        back()
+        see("Płytki (1)")
+    }
+
     @Test fun scannedCodeCanBeRememberedAndDecoded() {
         tap("Kody i napisy")
         see("Włącz aparat")

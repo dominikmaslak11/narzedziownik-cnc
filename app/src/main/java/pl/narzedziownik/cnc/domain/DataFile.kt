@@ -2,7 +2,7 @@ package pl.narzedziownik.cnc.domain
 
 import org.json.JSONObject
 
-/** Zawartość jednego pliku danych: narzędzia, prędkości, materiały, łamacze wióra albo wiertła. */
+/** Zawartość jednego pliku danych: narzędzia, prędkości, materiały, łamacze wióra, wiertła albo narzędzia Horn. */
 class DataFile(
     val fileName: String,
     val catalog: Catalog = Catalog.EMPTY,
@@ -10,6 +10,7 @@ class DataFile(
     val materials: Materials = Materials.EMPTY,
     val breakers: Breakers = Breakers.EMPTY,
     val drills: Drills = Drills.EMPTY,
+    val horn: Horn = Horn.EMPTY,
 ) {
     companion object {
         /** Rzuca wyjątek dla pustego albo obcego pliku. [fileName] to nazwa zapisu w aplikacji. */
@@ -19,6 +20,11 @@ class DataFile(
                 val speeds = Speeds.parse(root)
                 require(!speeds.isEmpty) { "Plik nie zawiera danych" }
                 return DataFile("predkosci.json", speeds = speeds)
+            }
+            if (Horn.isHornFile(root)) {
+                val horn = Horn.parse(root)
+                require(!horn.isEmpty) { "Plik nie zawiera danych" }
+                return DataFile("horn-${root.getString("source").filter { it.isLetterOrDigit() }}.json", horn = horn)
             }
             if (Drills.isDrillFile(root)) {
                 val drills = Drills.parse(root)

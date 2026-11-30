@@ -26,6 +26,9 @@ import pl.narzedziownik.cnc.domain.CuttingSpeed
 import pl.narzedziownik.cnc.domain.Drill
 import pl.narzedziownik.cnc.domain.DrillKind
 import pl.narzedziownik.cnc.domain.Drills
+import pl.narzedziownik.cnc.domain.Horn
+import pl.narzedziownik.cnc.domain.HornTask
+import pl.narzedziownik.cnc.domain.HornTool
 import pl.narzedziownik.cnc.domain.SpeedGroup
 import pl.narzedziownik.cnc.domain.Speeds
 import java.io.File
@@ -53,7 +56,7 @@ import pl.narzedziownik.cnc.domain.Stage
 import pl.narzedziownik.cnc.domain.ThreadSpec
 import pl.narzedziownik.cnc.domain.ThreadStandard
 
-enum class Screen { HOME, WIZARD, TURNING, THREAD, DECODER, SHAPES, CALCULATORS, SCANNER, CODES, CATALOG, ITEM, MATERIALS, DRILLS, DRILL, ASSISTANT }
+enum class Screen { HOME, WIZARD, TURNING, THREAD, DECODER, SHAPES, CALCULATORS, SCANNER, CODES, CATALOG, ITEM, MATERIALS, DRILLS, DRILL, ASSISTANT, HORN, HORN_TOOL }
 
 /** Odpowiedzi kreatora toczenia. [step] to numer bieżącego pytania. */
 class TurningForm {
@@ -87,6 +90,15 @@ class DrillForm {
     var diameter by mutableStateOf("")
     var depth by mutableStateOf("")
     var coolant by mutableStateOf<Boolean?>(null)
+    var code by mutableStateOf("")
+}
+
+class HornForm {
+    var task by mutableStateOf(HornTask.GROOVE)
+    var bore by mutableStateOf("")
+    var width by mutableStateOf("")
+    var pitch by mutableStateOf("")
+    var depth by mutableStateOf("")
     var code by mutableStateOf("")
 }
 
@@ -139,13 +151,24 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         stack.add(Screen.DRILL)
     }
 
+    var horn by mutableStateOf(Horn.EMPTY)
+        private set
+    val hornForm = HornForm()
+    private val hornStack = mutableStateListOf<HornTool>()
+    val hornTool get() = hornStack.lastOrNull()
+
+    fun openHorn(tool: HornTool) {
+        hornStack.add(tool)
+        stack.add(Screen.HORN_TOOL)
+    }
+
     var question by mutableStateOf("")
     val chat = mutableStateListOf<Pair<String, Reply>>()
 
     fun ask() {
         val asked = question.trim()
         if (asked.isEmpty() || catalogLoading) return
-        chat.add(asked to Assistant.answer(asked, Knowledge(drills, catalog, materials)))
+        chat.add(asked to Assistant.answer(asked, Knowledge(drills, catalog, materials, horn)))
         if (chat.size > 30) chat.removeAt(0)
         question = ""
     }
@@ -153,6 +176,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun follow(link: Link) {
         when (link) {
             is Link.ToDrill -> openDrill(link.drill)
+            is Link.ToHorn -> openHorn(link.tool)
             is Link.ToItem -> openItem(link.item)
             is Link.ToDecoder -> decode(link.code)
             is Link.ToMaterial -> {
@@ -202,6 +226,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         materials = files.fold(Materials.EMPTY) { all, f -> all + f.materials }
         breakers = files.fold(Breakers.EMPTY) { all, f -> all + f.breakers }
         drills = files.fold(Drills.EMPTY) { all, f -> all + f.drills }
+        horn = files.fold(Horn.EMPTY) { all, f -> all + f.horn }
         onDataLoaded()
     }
 
@@ -319,6 +344,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         breakers = Breakers.EMPTY
         drills = Drills.EMPTY
         drillStack.clear()
+        horn = Horn.EMPTY
+        hornStack.clear()
         items.clear()
     }
 
@@ -396,6 +423,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             canGoBack -> when (stack.removeAt(stack.lastIndex)) {
                 Screen.ITEM -> items.removeLastOrNull()
                 Screen.DRILL -> drillStack.removeLastOrNull()
+                Screen.HORN_TOOL -> hornStack.removeLastOrNull()
                 else -> Unit
             }
         }

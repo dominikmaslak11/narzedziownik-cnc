@@ -62,7 +62,7 @@ fun CatalogScreen(model: AppViewModel) {
                 "W bazie: ${catalog.holders.size} oprawek i ${catalog.inserts.size} płytek.",
                 style = MaterialTheme.typography.bodySmall,
             )
-        } else if (!model.catalogLoading && model.speeds.isEmpty && model.materials.isEmpty && model.breakers.isEmpty && model.drills.isEmpty) {
+        } else if (!model.catalogLoading && model.speeds.isEmpty && model.materials.isEmpty && model.breakers.isEmpty && model.drills.isEmpty && model.horn.isEmpty) {
             Text("Nie ma jeszcze danych. Ustaw automatyczne pobieranie albo wczytaj plik .json z komputera.")
         }
         if (!model.speeds.isEmpty) {
@@ -80,6 +80,9 @@ fun CatalogScreen(model: AppViewModel) {
         if (!model.drills.isEmpty) {
             Text("Wiertła, głowice i płytki: ${model.drills.items.size}.", style = MaterialTheme.typography.bodySmall)
         }
+        if (!model.horn.isEmpty) {
+            Text("Płytki i oprawki Horn: ${model.horn.tools.size}.", style = MaterialTheme.typography.bodySmall)
+        }
         if (model.catalogLoading) Text("Wczytuję…")
         AutoDownload(model)
         OutlinedButton(
@@ -87,7 +90,7 @@ fun CatalogScreen(model: AppViewModel) {
             Modifier.fillMaxWidth().heightIn(min = 56.dp),
             enabled = !model.catalogLoading,
         ) { Text("Wczytaj plik danych") }
-        if (!catalog.isEmpty || !model.speeds.isEmpty || !model.materials.isEmpty || !model.breakers.isEmpty || !model.drills.isEmpty) {
+        if (!catalog.isEmpty || !model.speeds.isEmpty || !model.materials.isEmpty || !model.breakers.isEmpty || !model.drills.isEmpty || !model.horn.isEmpty) {
             var confirm by remember { mutableStateOf(false) }
             TextButton({ if (confirm) { model.clearCatalog(); confirm = false } else confirm = true }) {
                 Text(if (confirm) "Na pewno usunąć wszystkie dane?" else "Usuń dane katalogowe")

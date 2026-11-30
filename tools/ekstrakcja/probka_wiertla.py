@@ -16,7 +16,8 @@ from PIL import Image, ImageDraw, ImageFont
 
 DPI = 150
 S = DPI / 72
-SHOW = ["DC", "DCN", "DCX", "IC", "LU", "OAL", "DCONMS", "SSC", "LF", "S", "RE", "MIID"]
+SHOW = ["DC", "DCN", "DCX", "IC", "LU", "OAL", "DCONMS", "SSC", "LF", "S", "RE", "MIID",
+        "operations", "w", "r", "tmax", "Dmin", "Damin", "P", "d", "l1", "l2", "seats"]
 
 
 def main(data, pdf, out, per_kind="4"):
@@ -40,7 +41,7 @@ def main(data, pdf, out, per_kind="4"):
             xml = subprocess.run(["pdftotext", "-bbox", "-f", str(item["page"]), "-l", str(item["page"]), pdf, "-"],
                                  capture_output=True, check=True).stdout.decode()
             heads = [(float(x), float(y)) for x, y in re.findall(
-                r'<word xMin="([\d.]+)" yMin="([\d.]+)"[^>]*>Designation</word>', xml) if float(y) < item["y"]]
+                r'<word xMin="([\d.]+)" yMin="([\d.]+)"[^>]*>(?:Designation|Bestellnummer)</word>', xml) if float(y) < item["y"]]
             x, y = max(heads, key=lambda h: h[1])
             width = page.width - int((x - 6) * S) - 30
             crop = lambda a, b: page.crop((int((x - 6) * S), int(a * S), int((x - 6) * S) + width, int(b * S)))
