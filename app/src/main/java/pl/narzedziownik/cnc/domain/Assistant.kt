@@ -87,6 +87,8 @@ object Assistant {
 
     private const val LIMIT = 6
 
+    private const val DEPTH_TOLERANCE = 2.5
+
     fun answer(message: String, knowledge: Knowledge, topic: Topic? = null): Reply {
         val text = plain(message)
         if (text.isBlank()) return Reply(HELP, understood = false)
@@ -317,7 +319,9 @@ object Assistant {
     /** Pytanie o konkretną rodzinę, np. „tcap 25 albo 22” lub „płytki somt 09”. */
     private fun family(text: String, drills: Drills): Reply? {
         val families = drills.items.map { prefix(it.code) }.filter { it.length >= 2 }.toSet()
+        // Wiertła składane Akko noszą nazwę ATUM, a w warsztacie mówi się po prostu „akko”.
         val joined = text.replace("t-cap", "tcap").replace("t cap", "tcap")
+            .let { if ("atum" in families) it.replace(Regex("""\bakko(\s+atum)?\b"""), "atum") else it }
         val words = Regex("""[a-z]+""").findAll(joined).map { it.value }.toList()
         val name = words.firstOrNull { it in families && it !in setOf("do", "na", "fi") }
             ?: if ("tcap" in words) "tcap" else return null
@@ -340,7 +344,10 @@ object Assistant {
                 describe(found, drills)
             }
         }
-        val sizes = Regex("""\d+(?:\.\d+)?""").findAll(after).mapNotNull { it.value.toDoubleOrNull() }
+        // „3xd” to krotność głębokości, nie średnica.
+        val times = Regex("""\b([2-9])\s*x\s*d\b""")
+        val ratio = times.find(after)?.groupValues?.get(1)
+        val sizes = Regex("""\d+(?:\.\d+)?""").findAll(after.replace(times, " ")).mapNotNull { it.value.toDoubleOrNull() }
             .filter { it in 3.0..200.0 }.distinct().take(3).toList()
         val available = members.mapNotNull { it.diameter }.distinct().sorted()
         if (sizes.isEmpty()) {
@@ -352,7 +359,11 @@ object Assistant {
         val parts = mutableListOf<String>()
         val links = mutableListOf<Link>()
         for (size in sizes) {
-            val found = members.filter { it.diameter != null && kotlin.math.abs(it.diameter - size) < 0.005 }
+            val all = members.filter { it.diameter != null && kotlin.math.abs(it.diameter - size) < 0.005 }
+            // Krotność porównujemy z głębokością, bo każdy producent zapisuje ją w oznaczeniu inaczej.
+            val found = all.filter {
+                ratio == null || kotlin.math.abs((it.depth ?: 0.0) - ratio.toDouble() * size) <= DEPTH_TOLERANCE
+            }.ifEmpty { all }
             if (found.isEmpty()) {
                 val near = available.sortedBy { kotlin.math.abs(it - size) }.take(2).sorted()
                 parts += "${name.uppercase()} ${size.pl()}: nie ma takiego rozmiaru w danych. Najbliższe: " +

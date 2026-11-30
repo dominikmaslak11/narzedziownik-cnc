@@ -116,9 +116,11 @@ class Drills(val items: List<Drill>) {
             "LS" to "Długość chwytu [mm]", "DCONMS" to "Średnica chwytu [mm]", "SIG" to "Kąt wierzchołkowy [°]",
             "SSC" to "Rozmiar gniazda", "IC" to "Okrąg wpisany [mm]", "S" to "Grubość [mm]",
             "RE" to "Promień naroża [mm]", "MIID" to "Wzorcowa głowica/płytka",
+            "XMAX" to "Maks. przestawienie promieniowe [mm]", "DCMAX" to "Maks. średnica z przestawieniem [mm]",
+            "FEED" to "Posuw wg katalogu [mm/obr]", "VC" to "Vc wg katalogu [m/min]",
         )
 
-        /** Czyta plik z tools/ekstrakcja/iscar_wiertla.py. */
+        /** Czyta plik z programów *_wiertla.py w tools/ekstrakcja. */
         fun parse(root: JSONObject): Drills {
             val maker = root.getString("maker")
             val source = root.getString("source")

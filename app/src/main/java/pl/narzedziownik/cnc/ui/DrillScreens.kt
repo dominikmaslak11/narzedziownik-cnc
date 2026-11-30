@@ -137,6 +137,11 @@ fun DrillScreen(model: AppViewModel) {
                 style = MaterialTheme.typography.bodySmall,
             )
         }
-        Text("Parametrów wiercenia aplikacja jeszcze nie podaje.", style = MaterialTheme.typography.bodySmall)
+        val hasData = remember(drill) { drill.facts.any { it.first.startsWith("Vc ") || it.first.startsWith("Posuw ") } }
+        Text(
+            if (hasData) "Parametry to wartości startowe z katalogu producenta."
+            else "Parametrów wiercenia dla tego narzędzia aplikacja jeszcze nie podaje.",
+            style = MaterialTheme.typography.bodySmall,
+        )
     }
 }

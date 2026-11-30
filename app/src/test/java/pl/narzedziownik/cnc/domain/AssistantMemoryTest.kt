@@ -122,6 +122,21 @@ class AssistantMemoryTest {
         assertTrue("grupa S3" in reply.text)
     }
 
+    @Test fun findsAkkoDrillByMakerNameAndRatio() {
+        val akko = Drills.parse(
+            JSONObject(
+                """{"kind":"drills","maker":"Akko","source":"t","items":[
+                {"type":"body","code":"ATUM 25XD2 SP. 07T308","page":2,"printed":2,"DC":"25","LU":"50","MIID":"SPMX 07T308","XMAX":"0.5"},
+                {"type":"body","code":"ATUM 25XD3 SP. 07T308","page":3,"printed":3,"DC":"25","LU":"75","MIID":"SPMX 07T308"},
+                {"type":"insert","code":"SPMX07T308-VG3002","page":9,"printed":9,"tool_pages":[2,3],"FEED":"0.08–0.16"}]}""",
+            ),
+        )
+        val reply = Assistant.answer("wiertło akko 25 3xd", Knowledge(akko, Catalog.EMPTY, Materials.EMPTY, Horn.EMPTY))
+        assertTrue(reply.text, "ATUM 25XD3" in reply.text && "ATUM 25XD2" !in reply.text)
+        assertTrue(reply.text, "SPMX07T308-VG3002" in reply.text)
+        assertTrue(akko.items.last().facts.any { it.first.startsWith("Posuw") })
+    }
+
     @Test fun unknownQuestionKeepsTopicAndWithoutTopicNothingIsGuessed() {
         val c = chat()
         c.ask("rowek w otworze 16 szerokość 2")

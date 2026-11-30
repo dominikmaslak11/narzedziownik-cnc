@@ -12,7 +12,7 @@ cd "$CLONE"
 git config user.email "63723973+dominikmaslak11@users.noreply.github.com"
 if git rev-parse -q --verify HEAD >/dev/null; then git pull -q --ff-only; fi
 # Tylko te pliki; próbki z wycinkami katalogów zostają na laptopie.
-for f in sandvik_toczenie.json predkosci.json materialy.json lamacze.json iscar_wiertla.json tcap_ingersoll.json tcap_taegutec.json horn_mini.json; do
+for f in sandvik_toczenie.json predkosci.json materialy.json lamacze.json iscar_wiertla.json akko_wiertla.json tcap_ingersoll.json tcap_taegutec.json horn_mini.json; do
   python3 -I -c 'import json,sys; json.load(open(sys.argv[1]))' "$BASE/$f"
   cp "$BASE/$f" "$f"
   git add "$f"
