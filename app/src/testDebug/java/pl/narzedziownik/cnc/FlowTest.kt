@@ -260,6 +260,46 @@ class FlowTest {
         see("Płytki (1)")
     }
 
+    @Test fun assistantRemembersToolAfterConfirmation() {
+        val model = ui.runOnUiThread { ViewModelProvider(ui.activity)[AppViewModel::class.java] }
+        ui.waitUntil(10_000) { shadowOf(Looper.getMainLooper()).idle(); !model.catalogLoading }
+        tap("Napisz, czego szukasz")
+        fun ask(text: String) {
+            ui.onNodeWithTag("pytanie").performScrollTo().performTextInput(text)
+            tap("Zapytaj")
+        }
+        ask("zapamiętaj: TEST 77 płytka ABCD 123")
+        assertTrue(model.notes.none { it.tool == "TEST 77" })
+        tap("✔ Zapisz")
+        ask("co do test 77?")
+        see("Twój zapis: TEST 77 → płytka ABCD 123")
+        shot("pamiec")
+        tap("Moje narzędzia")
+        see("płytka: ABCD 123")
+        // Nowy model, jak po ponownym uruchomieniu, widzi zapis.
+        val restarted = ui.runOnUiThread { AppViewModel(model.getApplication()) }
+        assertEquals("ABCD 123", restarted.notes.first { it.tool == "TEST 77" }.part)
+        tap("Usuń")
+        tap("Na pewno usunąć?")
+        assertTrue(model.notes.none { it.tool == "TEST 77" })
+    }
+
+    @Test fun aiTranslatesOnlyWhenKeyIsSet() {
+        val model = ui.runOnUiThread { ViewModelProvider(ui.activity)[AppViewModel::class.java] }
+        ui.waitUntil(10_000) { shadowOf(Looper.getMainLooper()).idle(); !model.catalogLoading }
+        // Magazyn kluczy Androida nie działa w testach, więc sprawdzamy zachowanie bez klucza i z odmową zapisu.
+        tap("Napisz, czego szukasz")
+        ui.onNodeWithTag("pytanie").performScrollTo().performTextInput("zrób mi kawę")
+        tap("Zapytaj")
+        see("Nie rozumiem")
+        assertTrue(!model.aiBusy)
+        assertTrue(ui.onAllNodesWithText("Zapytaj AI", substring = true).fetchSemanticsNodes().isEmpty())
+        ui.onNodeWithTag("klucz-ai").performScrollTo().performTextInput("zly klucz")
+        tap("Zapisz klucz")
+        see("To nie wygląda na klucz API")
+        shot("deepseek")
+    }
+
     @Test fun scannedCodeCanBeRememberedAndDecoded() {
         tap("Kody i napisy")
         see("Włącz aparat")

@@ -54,7 +54,9 @@ class Materials(val entries: List<MaterialEntry>, private val descriptions: Map<
         )
         private val GROUP = Regex("[PMKNSH][0-9]")
 
-        fun normalize(text: String) = text.uppercase().filterNot { it.isWhitespace() || it == '-' }.replace(',', '.')
+        fun normalize(text: String) = text.uppercase().filterNot { it.isWhitespace() || it in "-™®" }.replace(',', '.')
+            // „INCONEL alloy 625” i „Inconel 625” to to samo.
+            .replace("ALLOY", "")
 
         fun isMaterialFile(root: JSONObject) = root.optString("kind") == "materials"
 

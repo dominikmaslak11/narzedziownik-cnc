@@ -22,6 +22,7 @@ fun AppContent(model: AppViewModel, warning: String?, onRetry: () -> Unit) {
         Screen.DRILLS -> DrillsScreen(model)
         Screen.DRILL -> DrillScreen(model)
         Screen.ASSISTANT -> AssistantScreen(model)
+        Screen.NOTES -> NotesScreen(model)
         Screen.HORN -> HornScreen(model)
         Screen.HORN_TOOL -> HornToolScreen(model)
     }

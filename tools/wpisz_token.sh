@@ -8,7 +8,7 @@ stty -echo; trap 'stty echo' EXIT INT TERM
 read -r TOKEN
 stty echo; echo
 case "$TOKEN" in
-  *[!A-Za-z0-9_]*|"") echo "To nie wygląda na token GitHuba."; exit 1 ;;
+  *[!A-Za-z0-9_-]*|"") echo "To nie wygląda na token GitHuba."; exit 1 ;;
 esac
 # Polecenie idzie wejściem standardowym, żeby token nie trafił do dziennika telefonu ani listy procesów.
 printf 'input text %s\nexit\n' "$TOKEN" | adb ${1:+-s "$1"} shell >/dev/null

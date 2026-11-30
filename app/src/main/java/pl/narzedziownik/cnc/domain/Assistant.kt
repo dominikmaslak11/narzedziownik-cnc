@@ -16,6 +16,20 @@ sealed interface Link {
         override val label get() = "${tool.code}  (Horn)"
     }
 
+    /** Zapis wymaga potwierdzenia, żeby literówka nie stała się „sprawdzoną” wiedzą. */
+    data class SaveNote(val entry: MyTool) : Link {
+        override val label get() = "✔ Zapisz: ${entry.text}"
+    }
+
+    data class DeleteNote(val entry: MyTool) : Link {
+        override val label get() = "Usuń zapis: ${entry.text}"
+    }
+
+    /** Wysłanie pytania do modelu językowego, gdy zwykła odpowiedź nie pasuje. */
+    data class AskAi(val question: String) : Link {
+        override val label get() = "Źle zrozumiane? Zapytaj AI (DeepSeek)"
+    }
+
     data class ToDecoder(val code: String) : Link {
         override val label get() = "Dekoduj $code"
     }
@@ -25,13 +39,32 @@ sealed interface Link {
     }
 }
 
-data class Reply(val text: String, val links: List<Link> = emptyList())
+/** O czym była ostatnia odpowiedź; pozwala dopytać skrótem, np. „szerokość 3” albo „a oprawka?”. */
+sealed interface Topic {
+    data class Grooving(val task: HornTask, val bore: Double, val width: Double?, val depth: Double?) : Topic
+    data class Drilling(val query: DrillQuery) : Topic
+    /** Rodzina o nazwie [name], np. „tcap”, i ostatnio pytany rozmiar. */
+    data class Family(val name: String, val size: Double?) : Topic
+    data class Speed(val vc: Double?, val diameter: Double?) : Topic
+    data class Tools(val drills: List<Drill> = emptyList(), val horn: List<HornTool> = emptyList()) : Topic
+}
+
+data class Reply(
+    val text: String,
+    val links: List<Link> = emptyList(),
+    val topic: Topic? = null,
+    /** Fałsz, gdy pytania nie rozpoznano: wtedy poprzedni temat zostaje. */
+    val understood: Boolean = true,
+    /** Rozpoznano temat, ale brakuje danych – np. liczbę zapisano słownie. Warto zapytać AI. */
+    val incomplete: Boolean = false,
+)
 
 data class Knowledge(
     val drills: Drills,
     val catalog: Catalog,
     val materials: Materials,
     val horn: Horn = Horn.EMPTY,
+    val notes: List<MyTool> = emptyList(),
 )
 
 /**
@@ -47,37 +80,167 @@ object Assistant {
         "• materiał 1.4301\n" +
         "• gwint M20\n" +
         "• obroty vc 180 fi 50\n" +
-        "• CNMG 120408"
+        "• CNMG 120408\n" +
+        "• zapamiętaj: TCAP 22 płytka … (Twoja wiedza z hali)\n" +
+        "• co pamiętasz\n" +
+        "Potem możesz dopytać krótko: „szerokość 3”, „a oprawka?”, „a 22?”."
 
     private const val LIMIT = 6
 
-    fun answer(message: String, knowledge: Knowledge): Reply {
+    fun answer(message: String, knowledge: Knowledge, topic: Topic? = null): Reply {
         val text = plain(message)
-        if (text.isBlank()) return Reply(HELP)
-        return speed(text)
+        if (text.isBlank()) return Reply(HELP, understood = false)
+        memory(message, text, knowledge.notes, topic)?.let { return it }
+        val reply = speed(text, topic)
             ?: hornCode(message, knowledge.horn)
-            ?: hornTask(text, knowledge.horn)
+            ?: hornTask(text, knowledge.horn, topic)
             ?: family(text, knowledge.drills)
-            ?: drillByDiameter(text, knowledge.drills)
+            ?: drillByDiameter(text, knowledge.drills, topic)
             ?: material(message, text, knowledge.materials)
             ?: thread(text)
+            ?: followUp(text, knowledge, topic)
             ?: code(message, knowledge)
-            ?: Reply("Nie rozumiem tego pytania albo nie mam takich danych.\n\n$HELP")
+        // Własne zapisy użytkownika idą przed danymi z katalogów.
+        val mine = knowledge.notes.filter { it.mentionedIn(message) }
+        if (mine.isEmpty()) {
+            return reply ?: Reply("Nie rozumiem tego pytania albo nie mam takich danych.\n\n$HELP", understood = false)
+        }
+        val head = mine.joinToString("\n") { "✔ Twój zapis: ${it.text}" }
+        return reply?.copy(text = "$head\n\nZ katalogów:\n${reply.text}") ?: Reply(head)
+    }
+
+    // ------------------------------------------------------------ pamięć
+
+    private val REMEMBER = Regex("""^\s*(zapamietaj|zapisz|pamietaj)\b""")
+    private val FORGET = Regex("""^\s*(zapomnij|usun zapis)\b""")
+    private val SPLIT = Regex(
+        """\s*(?:\s(płytk\p{L}*|plytk\p{L}*|głowic\p{L}*|glowic\p{L}*|oprawk\p{L}*|gatunek|pasuje|to)\s|=|→|->)\s*[:\-]?\s*""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private fun memory(message: String, text: String, notes: List<MyTool>, topic: Topic?): Reply? {
+        if (Regex("""co pamietasz|moje (narzedzia|zapisy)|co zapamietales""").containsMatchIn(text)) {
+            return Reply(
+                if (notes.isEmpty()) "Nie mam jeszcze żadnych Twoich zapisów." else notes.joinToString("\n") { "✔ ${it.text}" },
+                topic = topic,
+            )
+        }
+        if (FORGET.containsMatchIn(text)) {
+            val found = notes.filter { it.mentionedIn(message) }
+            return Reply(
+                if (found.isEmpty()) "Nie mam takiego zapisu." else "Który zapis usunąć?",
+                found.map { Link.DeleteNote(it) }, topic,
+            )
+        }
+        if (!REMEMBER.containsMatchIn(text)) return null
+        // Zostawiamy oryginalną pisownię (wielkie litery, polskie znaki).
+        val body = " " + message.trim().replaceFirst(Regex("""^\p{L}+\s*[:,]?\s*((że|ze)\s+)?""", RegexOption.IGNORE_CASE), "")
+        val split = SPLIT.find(body)
+        var tool = split?.let { body.substring(0, it.range.first) }.orEmpty()
+        tool = tool.trim().replaceFirst(Regex("""^((do|dla|że|ze|wiertła|wiertla|wiertło|wiertlo)\s+)+""", RegexOption.IGNORE_CASE), "").trim(' ', ':', ',')
+        val part = split?.let { body.substring(it.range.last + 1) }?.trim(' ', '.', ',').orEmpty()
+        val word = plain(split?.groupValues?.get(1).orEmpty())
+        val kind = when {
+            word.startsWith("plytk") -> "płytka"
+            word.startsWith("glowic") -> "głowica"
+            word.startsWith("oprawk") -> "oprawka"
+            word == "gatunek" -> "gatunek"
+            else -> ""
+        }
+        // „zapamiętaj płytkę X” po pytaniu o TCAP 22 dotyczy właśnie jego.
+        if (tool.isEmpty() && topic is Topic.Family && topic.size != null) tool = "${topic.name.uppercase()} ${topic.size.pl()}"
+        if (tool.isEmpty() || part.isEmpty()) {
+            return Reply(
+                "Napisz, do czego i co mam zapamiętać, np. „zapamiętaj: TCAP 22 płytka XCMT …”.", topic = topic,
+            )
+        }
+        val entry = MyTool(tool, kind, part)
+        val old = notes.firstOrNull { MyTool.key(it.tool) == MyTool.key(tool) && it.kind == kind }
+        return Reply(
+            "Sprawdź i potwierdź:\n${entry.text}" + (old?.let { "\nZastąpi zapis: ${it.text}" } ?: ""),
+            listOf(Link.SaveNote(entry)), topic,
+        )
+    }
+
+    // ------------------------------------------------------------ dopytania
+
+    private fun followUp(text: String, knowledge: Knowledge, topic: Topic?): Reply? {
+        topic ?: return null
+        val wantsHolder = "oprawk" in text
+        val wantsPart = wantsHolder || Regex("""plytk|glowic|korpus|do tego|co pasuje""").containsMatchIn(text)
+        return when (topic) {
+            is Topic.Grooving -> if (wantsHolder) {
+                val found = knowledge.horn.find(HornQuery(topic.task, topic.bore, topic.width.takeIf { topic.task.usesWidth }, topic.depth))
+                partsOfHorn(found.take(3), knowledge.horn, topic)
+            } else {
+                hornTask(text, knowledge.horn, topic, followUp = true)
+            }
+            is Topic.Drilling -> if (wantsPart) {
+                describe(knowledge.drills.find(topic.query), knowledge.drills).copy(topic = topic)
+            } else {
+                drillByDiameter(text, knowledge.drills, topic, followUp = true)
+            }
+            is Topic.Family -> {
+                val size = Regex("""^\s*(?:a\s+|i\s+)?(?:fi\s*|ø\s*|⌀\s*)?(\d+(?:\.\d+)?)\s*\??\s*$""").find(text)?.groupValues?.get(1)
+                if (size != null) {
+                    family("${topic.name} $size", knowledge.drills)
+                } else if (wantsPart && topic.size != null) {
+                    family("${topic.name} ${topic.size.pl().replace(',', '.')}", knowledge.drills)
+                } else {
+                    null
+                }
+            }
+            is Topic.Speed -> speed(text, topic, followUp = true)
+            is Topic.Tools -> when {
+                !wantsPart -> null
+                topic.horn.isNotEmpty() -> partsOfHorn(topic.horn.take(3), knowledge.horn, topic)
+                topic.drills.isNotEmpty() -> describe(topic.drills, knowledge.drills)
+                else -> null
+            }
+        }
+    }
+
+    private fun partsOfHorn(tools: List<HornTool>, horn: Horn, topic: Topic): Reply? {
+        if (tools.isEmpty()) return null
+        val lines = tools.map { tool ->
+            val matching = horn.matching(tool)
+            val title = if (tool.isHolder) "płytki" else "oprawki"
+            "${tool.code} → $title: " + matching.take(LIMIT).joinToString(", ") { it.code }.ifEmpty { "brak w danych" } +
+                if (matching.size > LIMIT) " i ${matching.size - LIMIT} innych" else ""
+        }
+        val links = tools.flatMap { horn.matching(it).take(3) }.distinct().map { Link.ToHorn(it) }
+        return Reply(lines.joinToString("\n"), links, topic)
+    }
+
+    /** Czy tekst jest poleceniem zapisu lub usunięcia pamięci. */
+    fun changesMemory(message: String): Boolean {
+        val text = plain(message)
+        return REMEMBER.containsMatchIn(text) || FORGET.containsMatchIn(text)
     }
 
     /** Małe litery bez polskich znaków, przecinek dziesiętny jako kropka. */
     fun plain(text: String): String = text.lowercase()
         .map { "acelnoszz".getOrElse("ąćęłńóśźż".indexOf(it)) { _ -> it } }.joinToString("")
         .replace(Regex("""(\d),(\d)"""), "$1.$2")
+        // Autokorekta klawiatury zamienia warsztatowe „fi” na „ci” albo „co”.
+        .replace(Regex("""\b(ci|co) (?=\d)"""), "fi ")
 
-    private fun speed(text: String): Reply? {
-        if ("obrot" !in text) return null
-        val vc = Regex("""vc\s*=?\s*(\d+(?:\.\d+)?)""").find(text)?.groupValues?.get(1)?.toDoubleOrNull()
-        val d = diameter(text)
+    private fun speed(text: String, topic: Topic?, followUp: Boolean = false): Reply? {
+        if (!followUp && "obrot" !in text) return null
+        val newVc = Regex("""vc\s*=?\s*(\d+(?:\.\d+)?)""").find(text)?.groupValues?.get(1)?.toDoubleOrNull()
+        val newD = diameter(text)
+        if (followUp && newVc == null && newD == null) return null
+        val old = topic as? Topic.Speed
+        val vc = newVc ?: old?.vc
+        val d = newD ?: old?.diameter
         if (vc == null || d == null || vc <= 0 || d <= 0) {
-            return Reply("Do obrotów potrzebuję prędkości i średnicy, np. „obroty vc 180 fi 50”.")
+            return Reply(
+                "Do obrotów potrzebuję prędkości i średnicy, np. „obroty vc 180 fi 50”.", topic = Topic.Speed(vc, d), incomplete = true,
+            )
         }
-        return Reply("Dla vc ${vc.pl()} m/min i ⌀ ${d.pl()} mm: n = ${Calc.rpm(vc, d).pl(0)} obr/min.")
+        return Reply(
+            "Dla vc ${vc.pl()} m/min i ⌀ ${d.pl()} mm: n = ${Calc.rpm(vc, d).pl(0)} obr/min.", topic = Topic.Speed(vc, d),
+        )
     }
 
     /** Numer Horna ma kropki, np. R105.2108.003.0.2 albo B105.0016.01. */
@@ -92,27 +255,36 @@ object Assistant {
                 if (matching.size > LIMIT) " i ${matching.size - LIMIT} innych" else ""
         }
         val links = found.take(3).flatMap { listOf(it) + horn.matching(it).take(3) }.distinct()
-        return Reply(lines.joinToString("\n"), links.map { Link.ToHorn(it) })
+        return Reply(lines.joinToString("\n"), links.map { Link.ToHorn(it) }, Topic.Tools(horn = found.take(3)))
     }
 
     /** Rowek, podcięcie albo gwint w otworze, np. „kanałek w otworze 12 szerokość 2”. */
-    private fun hornTask(text: String, horn: Horn): Reply? {
+    private fun hornTask(text: String, horn: Horn, topic: Topic?, followUp: Boolean = false): Reply? {
         val groove = Regex("""rowek|rowk|kanalek|kanalk""").containsMatchIn(text)
         val undercut = Regex("""podci""").containsMatchIn(text)
-        if (!groove && !undercut && "horn" !in text) return null
+        if (!followUp && !groove && !undercut && "horn" !in text) return null
         if (horn.isEmpty) return Reply("Nie ma wczytanych danych Horn.")
-        val task = when {
+        val old = topic as? Topic.Grooving
+        val named = when {
             undercut -> HornTask.UNDERCUT
             "czol" in text -> HornTask.FACE
             "promien" in text -> HornTask.RADIUS_GROOVE
             "gwint" in text -> HornTask.THREAD
-            else -> HornTask.GROOVE
+            groove -> HornTask.GROOVE
+            else -> null
         }
         fun value(pattern: String) = Regex(pattern).find(text)?.groupValues?.get(1)?.toDoubleOrNull()
-        val bore = value("""(?:otwor\w*|srednic\w*|fi|ø|⌀)\s*(?:fi|ø|⌀)?\s*(\d+(?:\.\d+)?)""")
-            ?: return Reply("Podaj średnicę otworu, np. „rowek w otworze 12 szerokość 2”.")
-        val width = value("""(?:szer\w*\.?|\bw\s*=?)\s*(\d+(?:\.\d+)?)""")
-        val depth = value("""(?:glebok\w*|gleb\.?)\s*(\d+(?:\.\d+)?)""")
+        val newBore = value("""(?:otwor\w*|srednic\w*|fi|ø|⌀)\s*(?:fi|ø|⌀)?\s*(\d+(?:\.\d+)?)""")
+        val newWidth = value("""(?:szer\w*\.?|\bw\s*=?)\s*(\d+(?:\.\d+)?)""")
+        val newDepth = value("""(?:glebok\w*|gleb\.?)\s*(\d+(?:\.\d+)?)""")
+        // Dopytanie musi coś zmieniać, inaczej to inny temat.
+        if (followUp && named == null && newBore == null && newWidth == null && newDepth == null) return null
+        val task = named ?: old?.task ?: HornTask.GROOVE
+        val bore = newBore ?: old?.bore
+            ?: return Reply("Podaj średnicę otworu, np. „rowek w otworze 12 szerokość 2”.", incomplete = true)
+        val width = newWidth ?: old?.width
+        val depth = newDepth ?: old?.depth
+        val remembered = Topic.Grooving(task, bore, width, depth)
         val query = HornQuery(task, bore, width.takeIf { task.usesWidth }, depth)
         val found = horn.find(query)
         val conditions = "${task.title.lowercase()}, otwór ⌀ ${bore.pl()}" +
@@ -122,6 +294,7 @@ object Assistant {
             return Reply(
                 "Brak płytki Horn Supermini/Mini: $conditions." +
                     if (widths.isEmpty()) "" else " Dostępne szerokości: ${widths.joinToString("; ") { it.pl() }}.",
+                topic = remembered,
             )
         }
         val list = found.take(LIMIT).joinToString("\n") { tool ->
@@ -129,7 +302,10 @@ object Assistant {
                 (tool.maxDepth?.let { ", do ${it.pl()} głęb." } ?: "")
         }
         val missing = if (task.usesWidth && width == null) "\nPodaj szerokość, żeby zawęzić wybór." else ""
-        return Reply("Horn: ${found.size} płytek ($conditions):\n$list$missing", found.take(LIMIT).map { Link.ToHorn(it) })
+        return Reply(
+            "Horn: ${found.size} płytek ($conditions):\n$list$missing",
+            found.take(LIMIT).map { Link.ToHorn(it) }, remembered,
+        )
     }
 
     private fun diameter(text: String): Double? =
@@ -158,7 +334,11 @@ object Assistant {
         if (members.all { it.kind == DrillKind.INSERT || it.kind == DrillKind.HEAD }) {
             val size = Regex("""^\s*(\d[0-9t]*)""").find(after)?.groupValues?.get(1)
             val found = members.filter { size == null || Catalog.normalize(it.code).drop(name.length).startsWith(size.uppercase()) }
-            return if (found.isEmpty()) Reply("Nie znalazłem ${name.uppercase()} $size w danych.") else describe(found, drills)
+            return if (found.isEmpty()) {
+                Reply("Nie znalazłem ${name.uppercase()} $size w danych.", topic = Topic.Family(name, null))
+            } else {
+                describe(found, drills)
+            }
         }
         val sizes = Regex("""\d+(?:\.\d+)?""").findAll(after).mapNotNull { it.value.toDoubleOrNull() }
             .filter { it in 3.0..200.0 }.distinct().take(3).toList()
@@ -166,6 +346,7 @@ object Assistant {
         if (sizes.isEmpty()) {
             return Reply(
                 "Podaj średnicę. W danych dla ${name.uppercase()} mam: ${available.take(40).joinToString("; ") { it.pl() }}.",
+                topic = Topic.Family(name, null),
             )
         }
         val parts = mutableListOf<String>()
@@ -182,7 +363,7 @@ object Assistant {
             parts += reply.text
             links += reply.links
         }
-        return Reply(parts.joinToString("\n\n"), links.distinct())
+        return Reply(parts.joinToString("\n\n"), links.distinct(), Topic.Family(name, sizes.last()))
     }
 
     /** Opis znalezionych narzędzi wraz z pasującymi częściami albo korpusami. */
@@ -209,46 +390,62 @@ object Assistant {
         if (found.size > LIMIT) lines += "Pasujących narzędzi jest ${found.size}; pokazuję $LIMIT."
         val cautions = (found.take(LIMIT) + links.filterIsInstance<Link.ToDrill>().map { it.drill })
             .map { it.caution }.filter { it.isNotEmpty() }.distinct()
-        return Reply((lines + cautions.map { "⚠ $it" }).joinToString("\n"), links.distinct())
+        return Reply((lines + cautions.map { "⚠ $it" }).joinToString("\n"), links.distinct(), Topic.Tools(drills = found.take(LIMIT)))
     }
 
-    private fun drillByDiameter(text: String, drills: Drills): Reply? {
-        if ("wiert" !in text) return null
-        val diameter = diameter(text) ?: Regex("""wiert\w*\D{0,15}?(\d+(?:\.\d+)?)""").find(text)?.groupValues?.get(1)?.toDoubleOrNull()
-            ?: return Reply("Podaj średnicę wiertła, np. „wiertło fi 8 z chłodzeniem”.")
-        if (drills.isEmpty) return Reply("Nie ma wczytanych danych o wiertłach.")
-        val kind = when {
+    private fun drillByDiameter(text: String, drills: Drills, topic: Topic?, followUp: Boolean = false): Reply? {
+        if (!followUp && "wiert" !in text) return null
+        val old = (topic as? Topic.Drilling)?.query
+        val named = diameter(text) ?: Regex("""wiert\w*\D{0,15}?(\d+(?:\.\d+)?)""").find(text)?.groupValues?.get(1)?.toDoubleOrNull()
+        val newKind = when {
             "glowic" in text -> DrillKind.HEAD_BODY
             "plytk" in text || "skladan" in text -> DrillKind.INSERT_BODY
-            else -> DrillKind.SOLID
+            "wegli" in text || "vhm" in text || "peln" in text -> DrillKind.SOLID
+            else -> null
         }
-        val coolant = when {
+        val newCoolant = when {
             Regex("""bez\s+(chlodz|kanal)""").containsMatchIn(text) -> false
             Regex("""chlodz|kanal|drazon""").containsMatchIn(text) -> true
             else -> null
         }
-        val depth = Regex("""(?:glebok\w*|dlugosc\w*|dl\.?|l\s*=)\s*(\d+(?:\.\d+)?)""").find(text)?.groupValues?.get(1)?.toDoubleOrNull()
-            ?: Regex("""(\d+(?:\.\d+)?)\s*x\s*d\b""").find(text)?.groupValues?.get(1)?.toDoubleOrNull()?.let { it * diameter }
-        val query = DrillQuery(kind, diameter, depth, coolant)
+        val length = Regex("""(?:glebok\w*|dlugosc\w*|dl\.?|l\s*=)\s*(\d+(?:\.\d+)?)""").find(text)?.groupValues?.get(1)?.toDoubleOrNull()
+        val ratio = Regex("""(\d+(?:\.\d+)?)\s*x\s*d\b""").find(text)?.groupValues?.get(1)?.toDoubleOrNull()
+        if (followUp && named == null && newKind == null && newCoolant == null && length == null && ratio == null) return null
+        val diameter = named ?: old?.diameter
+            ?: return Reply("Podaj średnicę wiertła, np. „wiertło fi 8 z chłodzeniem”.", incomplete = true)
+        if (drills.isEmpty) return Reply("Nie ma wczytanych danych o wiertłach.")
+        val query = DrillQuery(
+            kind = newKind ?: old?.kind ?: DrillKind.SOLID,
+            diameter = diameter,
+            minDepth = length ?: ratio?.let { it * diameter } ?: old?.minDepth,
+            coolant = newCoolant ?: old?.coolant,
+        )
         val found = drills.find(query)
-        val conditions = "⌀ ${diameter.pl()}, ${kind.title.lowercase()}" +
-            (coolant?.let { if (it) ", z kanałami" else ", bez kanałów" } ?: "") + (depth?.let { ", głębokość od ${it.pl(1)} mm" } ?: "")
+        val conditions = "⌀ ${diameter.pl()}, ${query.kind.title.lowercase()}" +
+            (query.coolant?.let { if (it) ", z kanałami" else ", bez kanałów" } ?: "") +
+            (query.minDepth?.let { ", głębokość od ${it.pl(1)} mm" } ?: "")
         if (found.isEmpty()) {
             val near = drills.nearbyDiameters(query)
             return Reply(
                 "Brak wiertła: $conditions." + if (near.isEmpty()) "" else " Średnice w pobliżu: ${near.joinToString("; ") { it.pl() }}.",
+                topic = Topic.Drilling(query),
             )
         }
         val list = found.take(LIMIT).joinToString("\n") { d ->
-            "${d.code}" + (d.depth?.let { " – głęb. ${it.pl(1)} mm" } ?: "")
+            d.code + (d.depth?.let { " – głęb. ${it.pl(1)} mm" } ?: "")
         }
-        return Reply("Znalazłem ${found.size} ($conditions):\n$list", found.take(LIMIT).map { Link.ToDrill(it) })
+        return Reply(
+            "Znalazłem ${found.size} ($conditions):\n$list", found.take(LIMIT).map { Link.ToDrill(it) }, Topic.Drilling(query),
+        )
     }
 
     private fun material(message: String, text: String, materials: Materials): Reply? {
         val number = Regex("""\b\d\.\d{4}\b""").find(text)?.value
         val asked = Regex("""(?:material\w*|stal\w*|gatunek stali)\s+([a-z0-9.\-]{2,}(?:\s\d+)?)""").find(text)?.groupValues?.get(1)
-        val query = number ?: asked ?: return null
+        // Nazwy handlowe stopów wystarczą same, np. „Inconel 625”.
+        val trade = Regex("""\b(inconel|hastelloy|haynes|monel|nimonic|waspaloy)\s*(?:alloy\s*)?([a-z]?-?\d{1,4}[a-z]?)\b""")
+            .find(text)?.let { "${it.groupValues[1]} ${it.groupValues[2]}" }
+        val query = number ?: trade ?: asked ?: return null
         if (materials.isEmpty) return Reply("Nie ma wczytanej listy materiałów.")
         val found = materials.search(query)
         if (found.isEmpty()) return Reply("Nie ma „$query” na liście materiałów. To nie znaczy, że taki materiał nie istnieje.")

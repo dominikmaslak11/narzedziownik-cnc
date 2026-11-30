@@ -16,12 +16,12 @@ interface TokenStore {
     fun write(token: String?)
 }
 
-/** Token zaszyfrowany kluczem z Android Keystore; klucz nie opuszcza telefonu. */
-class SecretStore(context: Context) : TokenStore {
+/** Sekret (token danych albo klucz API) zaszyfrowany kluczem z Android Keystore; klucz nie opuszcza telefonu. */
+class SecretStore(context: Context, private val entry: String = "token") : TokenStore {
     private val prefs = context.getSharedPreferences("sekrety", Context.MODE_PRIVATE)
 
     override fun read(): String? {
-        val stored = prefs.getString("token", null) ?: return null
+        val stored = prefs.getString(entry, null) ?: return null
         return try {
             val (iv, data) = stored.split(":").map { Base64.decode(it, Base64.NO_WRAP) }
             val cipher = Cipher.getInstance(TRANSFORMATION)
@@ -35,14 +35,14 @@ class SecretStore(context: Context) : TokenStore {
 
     override fun write(token: String?) {
         if (token == null) {
-            prefs.edit().remove("token").apply()
+            prefs.edit().remove(entry).apply()
             return
         }
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, key())
         val data = cipher.doFinal(token.encodeToByteArray())
         val encode = { bytes: ByteArray -> Base64.encodeToString(bytes, Base64.NO_WRAP) }
-        prefs.edit().putString("token", "${encode(cipher.iv)}:${encode(data)}").apply()
+        prefs.edit().putString(entry, "${encode(cipher.iv)}:${encode(data)}").apply()
     }
 
     private fun key(): SecretKey {

@@ -109,6 +109,8 @@ fun DrillScreen(model: AppViewModel) {
     val drill = model.drill ?: return
     Page(drill.code, model::back, scrollKey = drill) {
         if (drill.caution.isNotEmpty()) Warning(drill.caution)
+        val mine = model.notes.filter { it.mentionedIn(drill.code) }
+        if (mine.isNotEmpty()) Section("Twoje zapisy") { mine.forEach { Text("✔ ${it.text}") } }
         Section("${drill.maker} – ${drill.kind.title}") {
             Facts(
                 buildList {

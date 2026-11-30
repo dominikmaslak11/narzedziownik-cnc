@@ -4,8 +4,10 @@ Aplikacja na Androida pomagająca tokarzom i frezerom CNC dobierać narzędzia s
 
 ## Stan
 
-Wersja 0.11:
+Wersja 0.12:
 
+- asystent zapamiętuje Twoje narzędzia (po potwierdzeniu) i rozumie krótkie dopytania,
+- opcjonalnie DeepSeek (własny klucz API) tłumaczy swobodne zdania na pytania do danych aplikacji,
 - narzędzia Horn Supermini i Mini: rowki, podcięcia, wytaczanie i gwinty w otworach, z doborem oprawki,
 - asystent tekstowy (działa na słowach kluczowych i wczytanych danych, bez internetu),
 - narzędzia T-Cap i ich płytki,
@@ -54,6 +56,12 @@ w aplikacji („Katalog” → „Wczytaj plik danych”). Pliku nie należy udo
 W aplikacji: „Katalog” → „Automatyczne pobieranie” → token typu *fine-grained* z dostępem tylko do tego
 repozytorium i uprawnieniem *Contents: Read-only*. Przez kabel można go wpisać skryptem
 `tools/wpisz_token.sh`.
+
+## DeepSeek
+
+Klucz API wpisuje się w aplikacji (Asystent → DeepSeek) i jest szyfrowany na telefonie. Model nie odpowiada
+na pytania: zwraca tylko przeformułowane polecenie, które aplikacja wykonuje na własnych danych. Wysyłana jest
+treść pytania i poprzedniego pytania.
 
 ## Aktualizacje
 

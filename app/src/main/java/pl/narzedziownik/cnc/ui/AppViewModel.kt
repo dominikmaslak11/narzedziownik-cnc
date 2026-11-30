@@ -14,9 +14,15 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import pl.narzedziownik.cnc.domain.AiCommand
 import pl.narzedziownik.cnc.domain.Assistant
+import pl.narzedziownik.cnc.data.DeepSeekClient
+import pl.narzedziownik.cnc.data.Interpreter
 import pl.narzedziownik.cnc.domain.Knowledge
 import pl.narzedziownik.cnc.domain.Link
+import pl.narzedziownik.cnc.domain.MyTool
+import pl.narzedziownik.cnc.domain.NoteBook
+import pl.narzedziownik.cnc.domain.Topic
 import pl.narzedziownik.cnc.domain.Reply
 import pl.narzedziownik.cnc.domain.Breaker
 import pl.narzedziownik.cnc.domain.Breakers
@@ -56,7 +62,7 @@ import pl.narzedziownik.cnc.domain.Stage
 import pl.narzedziownik.cnc.domain.ThreadSpec
 import pl.narzedziownik.cnc.domain.ThreadStandard
 
-enum class Screen { HOME, WIZARD, TURNING, THREAD, DECODER, SHAPES, CALCULATORS, SCANNER, CODES, CATALOG, ITEM, MATERIALS, DRILLS, DRILL, ASSISTANT, HORN, HORN_TOOL }
+enum class Screen { HOME, WIZARD, TURNING, THREAD, DECODER, SHAPES, CALCULATORS, SCANNER, CODES, CATALOG, ITEM, MATERIALS, DRILLS, DRILL, ASSISTANT, HORN, HORN_TOOL, NOTES }
 
 /** Odpowiedzi kreatora toczenia. [step] to numer bieżącego pytania. */
 class TurningForm {
@@ -162,19 +168,162 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         stack.add(Screen.HORN_TOOL)
     }
 
+    private val notePrefs = app.getSharedPreferences("moje_narzedzia", Context.MODE_PRIVATE)
+    private val noteBook = NoteBook(
+        read = { notePrefs.getString("lista", null) },
+        write = { notePrefs.edit().putString("lista", it).apply() },
+    )
+    var notes by mutableStateOf(noteBook.all())
+        private set
+    private var topic: Topic? = null
+
+    fun saveNote(entry: MyTool) {
+        noteBook.save(entry)
+        notes = noteBook.all()
+    }
+
+    fun deleteNote(entry: MyTool) {
+        noteBook.delete(entry)
+        notes = noteBook.all()
+    }
+
+    fun clearChat() {
+        chat.clear()
+        topic = null
+        lastQuestion = null
+    }
+
+    // DeepSeek: opcjonalne tłumaczenie swobodnych zdań na polecenia asystenta.
+    private val aiKeys: TokenStore = SecretStore(app, "deepseek")
+    var hasAiKey by mutableStateOf(settings.getBoolean("ai_klucz", false))
+        private set
+    var aiWhenLost by mutableStateOf(settings.getBoolean("ai_auto", true))
+        private set
+    var aiBusy by mutableStateOf(false)
+        private set
+    var aiMessage by mutableStateOf<String?>(null)
+        private set
+    private var lastQuestion: String? = null
+
+    /** Testy podstawiają tu własnego tłumacza zamiast sieci. */
+    var interpreter: (String) -> Interpreter = { DeepSeekClient(it) }
+
+    fun saveAiKey(key: String) {
+        val clean = key.trim()
+        if (!AI_KEY.matches(clean)) {
+            aiMessage = "To nie wygląda na klucz API."
+            return
+        }
+        try {
+            aiKeys.write(clean)
+        } catch (e: Exception) {
+            Log.w("AI", "Nie można zapisać klucza", e)
+            aiMessage = "Nie udało się bezpiecznie zapisać klucza na tym telefonie."
+            return
+        }
+        hasAiKey = true
+        settings.edit().putBoolean("ai_klucz", true).apply()
+        aiMessage = "Klucz zapisany. Sprawdzi się przy pierwszym pytaniu."
+    }
+
+    fun removeAiKey() {
+        aiKeys.write(null)
+        hasAiKey = false
+        aiMessage = null
+        settings.edit().putBoolean("ai_klucz", false).apply()
+    }
+
+    fun switchAiWhenLost(on: Boolean) {
+        aiWhenLost = on
+        settings.edit().putBoolean("ai_auto", on).apply()
+    }
+
+    private fun knowledge() = Knowledge(drills, catalog, materials, horn, notes)
+
+    /** [fallback] to zwykła odpowiedź asystenta, pokazywana gdy AI nie pomoże. */
+    fun askAi(asked: String, previous: String? = lastQuestion, fallback: Reply? = null) {
+        if (aiBusy) return
+        aiBusy = true
+        say(asked, Reply("Pytam DeepSeek…"))
+        val place = chat.lastIndex
+        val context = previous.takeIf { it != asked }
+        viewModelScope.launch {
+            val reply = try {
+                val result = withContext(Dispatchers.IO) {
+                    val key = aiKeys.read() ?: throw IOException("Brak klucza API – zapisz go ponownie")
+                    interpreter(key).interpret(asked, context)
+                }
+                val command = result.command
+                if (command == null) {
+                    fallback ?: Reply(
+                        "DeepSeek nie potrafi zamienić tego na pytanie do danych aplikacji. ${result.reason}".trim(),
+                        understood = false,
+                    )
+                } else {
+                    val answer = Assistant.answer(command, knowledge(), topic)
+                    if (answer.understood) {
+                        topic = answer.topic
+                        lastQuestion = command
+                    }
+                    val added = AiCommand.addedNumbers(command, asked, context)
+                    val warning = if (added.isEmpty()) "" else
+                        "\n⚠ Sprawdź liczby: ${added.joinToString(", ")} (nie były w pytaniu zapisane cyframi)."
+                    answer.copy(text = "AI zrozumiała to jako: „$command”$warning\n\n${answer.text}")
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("AI", "Zapytanie nieudane", e)
+                val reason = if (e is UnknownHostException || e is ConnectException || e is SocketTimeoutException) {
+                    "brak połączenia z internetem"
+                } else {
+                    e.message
+                }
+                val note = "Nie udało się zapytać AI: $reason."
+                fallback?.let { it.copy(text = "$note\n\n${it.text}") } ?: Reply(note, understood = false)
+            }
+            if (place < chat.size) chat[place] = asked to reply
+            aiBusy = false
+        }
+    }
+
     var question by mutableStateOf("")
     val chat = mutableStateListOf<Pair<String, Reply>>()
 
     fun ask() {
         val asked = question.trim()
         if (asked.isEmpty() || catalogLoading) return
-        chat.add(asked to Assistant.answer(asked, Knowledge(drills, catalog, materials, horn)))
-        if (chat.size > 30) chat.removeAt(0)
+        val reply = Assistant.answer(asked, knowledge(), topic)
         question = ""
+        val previous = lastQuestion
+        if (reply.understood) {
+            topic = reply.topic
+            lastQuestion = asked
+        }
+        if ((!reply.understood || reply.incomplete) && hasAiKey && aiWhenLost && !aiBusy) {
+            askAi(asked, previous, fallback = reply.takeIf { it.incomplete })
+            return
+        }
+        val offerAi = hasAiKey && !Assistant.changesMemory(asked)
+        say(asked, if (offerAi) reply.copy(links = reply.links + Link.AskAi(asked)) else reply)
+    }
+
+    private fun say(asked: String, reply: Reply) {
+        chat.add(asked to reply)
+        if (chat.size > 30) chat.removeAt(0)
     }
 
     fun follow(link: Link) {
         when (link) {
+            is Link.AskAi -> askAi(link.question)
+            is Link.SaveNote -> {
+                saveNote(link.entry)
+                say("Zapis", Reply("✔ Zapamiętane: ${link.entry.text}"))
+            }
+            is Link.DeleteNote -> {
+                deleteNote(link.entry)
+                say("Zapis", Reply("Usunięte: ${link.entry.text}"))
+            }
             is Link.ToDrill -> openDrill(link.drill)
             is Link.ToHorn -> openHorn(link.tool)
             is Link.ToItem -> openItem(link.item)
@@ -431,6 +580,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 }
 
 private val TOKEN = Regex("[A-Za-z0-9_]{20,255}")
+
+private val AI_KEY = Regex("[A-Za-z0-9_-]{16,200}")
 
 private const val MAX_FILE = 30 * 1024 * 1024
 
