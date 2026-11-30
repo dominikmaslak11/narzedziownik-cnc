@@ -20,7 +20,8 @@ sealed interface UpdateState {
     data class Downloading(val version: Version, val progress: Float) : UpdateState
     data class NeedsPermission(val version: Version) : UpdateState
     data class Installing(val version: Version) : UpdateState
-    data class Failed(val message: String) : UpdateState
+    /** [canSkip] jest prawdą tylko po nieudanej instalacji: wolno wtedy pracować na obecnej wersji. */
+    data class Failed(val message: String, val canSkip: Boolean = false) : UpdateState
 }
 
 class UpdateViewModel(app: Application) : AndroidViewModel(app) {
@@ -32,12 +33,22 @@ class UpdateViewModel(app: Application) : AndroidViewModel(app) {
     init {
         check()
         viewModelScope.launch {
-            Installer.failure.collect { if (it != null) _state.value = UpdateState.Failed(it) }
+            Installer.failure.collect {
+                // Spóźniony komunikat nie może przerwać pracy po pominięciu aktualizacji.
+                if (it != null && _state.value is UpdateState.Installing) {
+                    _state.value = UpdateState.Failed(it, canSkip = true)
+                }
+            }
         }
     }
 
     fun check() {
         _state.value = UpdateState.Checking
+        if (BuildConfig.DEBUG) {
+            // Wersja testowa ma inny identyfikator i nie może instalować wydań.
+            _state.value = UpdateState.Ready()
+            return
+        }
         viewModelScope.launch {
             val release = try {
                 client.latestRelease()
@@ -69,12 +80,24 @@ class UpdateViewModel(app: Application) : AndroidViewModel(app) {
             check(Installer.isNewerBuild(getApplication(), apk)) {
                 "Pobrany plik nie jest nowszą wersją tej aplikacji"
             }
-            install(release.version)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.w(TAG, "Aktualizacja nieudana", e)
+            Log.w(TAG, "Pobieranie nieudane", e)
             _state.value = UpdateState.Failed(e.message ?: "Nieznany błąd")
+            return
+        }
+        tryInstall(release.version)
+    }
+
+    private suspend fun tryInstall(version: Version) {
+        try {
+            install(version)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Instalacja nieudana", e)
+            _state.value = UpdateState.Failed(e.message ?: "Nieznany błąd", canSkip = true)
         }
     }
 
@@ -90,15 +113,12 @@ class UpdateViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Ponawia instalację pobranego pliku (po nadaniu zgody albo po anulowaniu). */
     fun retryInstall(version: Version) {
-        viewModelScope.launch {
-            try {
-                install(version)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                _state.value = UpdateState.Failed(e.message ?: "Nieznany błąd")
-            }
-        }
+        viewModelScope.launch { tryInstall(version) }
+    }
+
+    /** Uruchamia obecną wersję po nieudanej instalacji. Przy następnym starcie próba się powtórzy. */
+    fun skipUpdate() {
+        _state.value = UpdateState.Ready("Aktualizacja nie została zainstalowana. Pracujesz na starszej wersji.")
     }
 
     fun onResume() {

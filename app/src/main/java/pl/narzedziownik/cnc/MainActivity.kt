@@ -16,7 +16,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import pl.narzedziownik.cnc.ui.HomeScreen
+import pl.narzedziownik.cnc.domain.Threads
+import pl.narzedziownik.cnc.ui.AppContent
+import pl.narzedziownik.cnc.ui.AppViewModel
+import pl.narzedziownik.cnc.ui.Screen
 import pl.narzedziownik.cnc.ui.UpdateScreen
 import pl.narzedziownik.cnc.update.UpdateState
 import pl.narzedziownik.cnc.update.UpdateViewModel
@@ -24,8 +27,11 @@ import pl.narzedziownik.cnc.update.UpdateViewModel
 class MainActivity : ComponentActivity() {
     private val updates: UpdateViewModel by viewModels()
 
+    private val app: AppViewModel by viewModels()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (BuildConfig.DEBUG && savedInstanceState == null) openForTesting()
         // Aplikacja jest zawsze ciemna, więc ikony pasków systemowych muszą być jasne.
         val bars = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
@@ -42,16 +48,30 @@ class MainActivity : ComponentActivity() {
                     val state by updates.state.collectAsStateWithLifecycle()
                     when (val s = state) {
                         // Funkcje aplikacji są dostępne dopiero po sprawdzeniu wersji.
-                        is UpdateState.Ready -> HomeScreen(s.warning, onRetry = updates::check)
+                        is UpdateState.Ready -> AppContent(app, s.warning, onRetry = updates::check)
                         else -> UpdateScreen(
                             state = s,
                             onRetry = updates::check,
                             onInstall = updates::retryInstall,
                             onPermission = ::openInstallPermission,
+                            onSkip = updates::skipUpdate,
                         )
                     }
                 }
             }
+        }
+    }
+
+    /** Tylko wersja testowa: `am start ... --es ekran DECODER --es cecha WNMG080408`. */
+    private fun openForTesting() {
+        intent.getStringExtra("cecha")?.let { app.decoderText = it }
+        val screen = Screen.entries.firstOrNull { it.name == intent.getStringExtra("ekran") } ?: return
+        app.open(screen)
+        if (intent.getBooleanExtra("wynik", false)) {
+            app.turning.diameter = "80"
+            app.turning.step = 6
+            app.thread.spec = Threads.coarse.first { it.name == "M20" }
+            app.thread.step = 5
         }
     }
 

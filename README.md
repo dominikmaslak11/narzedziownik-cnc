@@ -4,11 +4,19 @@ Aplikacja na Androida pomagająca tokarzom i frezerom CNC dobierać narzędzia s
 
 ## Stan
 
-Wersja 0.1: szkielet i automatyczna aktualizacja z GitHub Releases.
+Wersja 0.2:
+
+- kreator toczenia, wytaczania i gwintów,
+- dekoder cech ISO (płytki, noże, wytaczaki) i płytek do gwintów z rysunkami,
+- sprawdzanie zgodności płytki z oprawką,
+- porównanie kształtów płytek, kalkulatory,
+- automatyczna aktualizacja z GitHub Releases.
+
+**Parametry skrawania w aplikacji są orientacyjne i nie pochodzą z katalogów.** Przed użyciem
+sprawdź dane producenta płytki.
 
 | Wersja | Zakres |
 |---|---|
-| 0.2 | Kreator (toczenie, gwinty), dekoder ISO, rysunki płytek, kalkulatory |
 | 0.3 | Skaner: kody kreskowe, QR, Data Matrix, OCR etykiet |
 | 0.4 | Dane katalogowe (na start Sandvik, Iscar, Kennametal), wyszukiwarka |
 | 0.5 | Frezowanie, przecinanie, systemy firmowe |
@@ -22,7 +30,8 @@ są chronione prawem autorskim i nie są tu publikowane.
 ## Aktualizacje
 
 Przy starcie aplikacja sprawdza najnowsze wydanie. Nowszą wersję pobiera, weryfikuje
-sumę SHA-256 i instaluje. Android może poprosić o potwierdzenie. Bez sieci aplikacja
+sumę SHA-256 i instaluje. Android może poprosić o potwierdzenie, a gdy instalacja się nie uda,
+można dalej pracować na obecnej wersji. Bez sieci aplikacja
 uruchamia się z ostrzeżeniem.
 
 ## Budowanie
@@ -31,3 +40,5 @@ uruchamia się z ostrzeżeniem.
 
 Wydanie: podnieś wersję w `version.properties`, zacommituj, wypchnij i uruchom
 `scripts/wydaj.sh`. Klucz podpisu jest trzymany poza repozytorium.
+
+Wersja testowa (`assembleDebug`) instaluje się obok wydania i nie sprawdza aktualizacji.

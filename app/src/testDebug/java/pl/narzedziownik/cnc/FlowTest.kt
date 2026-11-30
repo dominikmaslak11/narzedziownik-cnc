@@ -1,0 +1,101 @@
+package pl.narzedziownik.cnc
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/** Przejście przez ekrany. Zmienna ZRZUTY wskazuje katalog na zrzuty ekranów. */
+@RunWith(AndroidJUnit4::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35], qualifiers = "w406dp-h904dp-night-480dpi")
+class FlowTest {
+    @get:Rule val ui = createAndroidComposeRule<MainActivity>()
+
+    private fun tap(text: String) = ui.onNodeWithText(text, substring = true).performScrollTo().performClick()
+    private fun see(text: String) {
+        ui.onAllNodesWithText(text, substring = true).onFirst().assertExists()
+    }
+
+    private fun back() {
+        // Bez tego „wstecz” może wyprzedzić włączenie BackHandlera na nowym ekranie.
+        ui.waitForIdle()
+        ui.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+    }
+
+    private fun shot(name: String) {
+        val dir = System.getenv("ZRZUTY") ?: return
+        ui.waitForIdle()
+        ui.runOnUiThread {
+            val view = ui.activity.window.decorView
+            val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+            view.draw(Canvas(bitmap))
+            File(dir, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+    }
+
+    @Test fun screenshots() {
+        shot("start")
+        tap("Kształty płytek")
+        shot("ksztalty")
+        back()
+        tap("Dekoder cech")
+        ui.onNodeWithTag("cecha").performTextInput("CCMT09T304")
+        shot("dekoder")
+    }
+
+    @Test fun turningWizardGivesInsertAndHolder() {
+        tap("Kreator narzędzia")
+        tap("Toczenie i wytaczanie")
+        tap("Zewnątrz")
+        tap("P – Stal")
+        tap("Wałek i czoło")
+        tap("Zgrubna")
+        tap("Sztywne mocowanie")
+        ui.onNodeWithText("Średnica toczona [mm]").performTextInput("80")
+        tap("Dobierz narzędzie")
+        see("CNMG 120412")
+        see("PCLNR 2525M12")
+        shot("toczenie")
+        // Przycisk jest przy płytce głównej i zamiennej.
+        ui.onAllNodesWithText("Szczegóły i oprawki").onFirst().performScrollTo().performClick()
+        see("Co oznacza")
+    }
+
+    @Test fun threadWizardAsksForDiameterWhenOnlyTpiIsKnown() {
+        tap("Kreator narzędzia")
+        tap("M, MF, UNC")
+        tap("UNF calowy")
+        ui.onNodeWithText("Zwoje na cal", substring = true).performTextInput("20")
+        see("7/16-20 UNF")
+        tap("1/2-20 UNF")
+        tap("Zewnętrzny")
+        tap("Prawy")
+        tap("P – Stal")
+        see("16ER 20 UN")
+        shot("gwint")
+    }
+
+    @Test fun decoderChecksCompatibilityAndBackReturnsHome() {
+        tap("Dekoder cech")
+        ui.onNodeWithTag("cecha").performTextInput("PCLNR2525M12")
+        see("Pasujące płytki")
+        ui.onNodeWithTag("dopasowanie").performScrollTo().performTextInput("CCMT120408")
+        see("Nie pasuje")
+        back()
+        see("Kształty płytek")
+    }
+}

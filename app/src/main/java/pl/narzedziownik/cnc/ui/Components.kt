@@ -1,0 +1,130 @@
+package pl.narzedziownik.cnc.ui
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+
+/** Ekran z tytułem, przyciskiem „Wstecz” i przewijaną treścią. */
+@Composable
+fun Page(title: String, onBack: (() -> Unit)?, scrollKey: Any = title, content: @Composable ColumnScope.() -> Unit) {
+    Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
+        if (onBack != null) TextButton(onBack, Modifier.padding(horizontal = 4.dp)) { Text("‹ Wstecz") }
+        // Nowa zawartość (np. kolejne pytanie) zaczyna się od góry.
+        key(scrollKey) {
+            Column(
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(title, style = MaterialTheme.typography.headlineSmall)
+                content()
+            }
+        }
+    }
+}
+
+data class Choice<T>(
+    val value: T,
+    val title: String,
+    val description: String = "",
+    val color: Color? = null,
+    val picture: (@Composable () -> Unit)? = null,
+)
+
+/** Duże kafle do wyboru jednym dotknięciem. */
+@Composable
+fun <T> Tiles(choices: List<Choice<T>>, columns: Int = 2, selected: T? = null, onSelect: (T) -> Unit) {
+    choices.chunked(columns).forEach { row ->
+        Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            row.forEach { choice ->
+                val colors = when {
+                    choice.color != null -> CardDefaults.cardColors(choice.color, Color(0xFF111111))
+                    choice.value == selected -> CardDefaults.cardColors(
+                        MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.onPrimary,
+                    )
+                    else -> CardDefaults.cardColors()
+                }
+                Card(
+                    Modifier.weight(1f).fillMaxHeight().heightIn(min = 72.dp).clickable { onSelect(choice.value) },
+                    colors = colors,
+                ) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        choice.picture?.invoke()
+                        Text(choice.title, style = MaterialTheme.typography.titleMedium)
+                        if (choice.description.isNotEmpty()) {
+                            Text(choice.description, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            }
+            repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+        }
+    }
+}
+
+@Composable
+fun Section(title: String, content: @Composable ColumnScope.() -> Unit) {
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+            content()
+        }
+    }
+}
+
+@Composable
+fun Facts(facts: List<Pair<String, String>>) {
+    facts.forEachIndexed { i, (name, value) ->
+        if (i > 0) HorizontalDivider()
+        Column {
+            Text(name, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(value, style = MaterialTheme.typography.bodyLarge)
+        }
+    }
+}
+
+@Composable
+fun Warning(text: String) {
+    Card(
+        Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+    ) { Text(text, Modifier.padding(16.dp)) }
+}
+
+@Composable
+fun NumberField(label: String, value: String, onChange: (String) -> Unit) {
+    OutlinedTextField(
+        value, onChange, Modifier.fillMaxWidth(),
+        label = { Text(label) },
+        singleLine = true,
+        isError = value.isNotBlank() && pl.narzedziownik.cnc.domain.parsePositive(value) == null,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+    )
+}
