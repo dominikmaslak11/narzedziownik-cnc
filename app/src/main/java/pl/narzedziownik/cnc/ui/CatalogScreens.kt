@@ -25,6 +25,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import pl.narzedziownik.cnc.BuildConfig
 import pl.narzedziownik.cnc.domain.CatalogHolder
 import pl.narzedziownik.cnc.domain.CatalogInsert
 import pl.narzedziownik.cnc.domain.CatalogItem
@@ -59,7 +63,7 @@ fun CatalogScreen(model: AppViewModel) {
                 style = MaterialTheme.typography.bodySmall,
             )
         } else if (!model.catalogLoading && model.speeds.isEmpty) {
-            Text("Nie ma jeszcze danych. Wczytaj plik .json przygotowany na komputerze.")
+            Text("Nie ma jeszcze danych. Ustaw automatyczne pobieranie albo wczytaj plik .json z komputera.")
         }
         if (!model.speeds.isEmpty) {
             Text(
@@ -68,6 +72,7 @@ fun CatalogScreen(model: AppViewModel) {
             )
         }
         if (model.catalogLoading) Text("Wczytuję…")
+        AutoDownload(model)
         OutlinedButton(
             { picker.launch(arrayOf("application/json", "application/octet-stream")) },
             Modifier.fillMaxWidth().heightIn(min = 56.dp),
@@ -78,6 +83,39 @@ fun CatalogScreen(model: AppViewModel) {
             TextButton({ if (confirm) { model.clearCatalog(); confirm = false } else confirm = true }) {
                 Text(if (confirm) "Na pewno usunąć wszystkie dane?" else "Usuń dane katalogowe")
             }
+        }
+    }
+}
+
+/** Pobieranie danych z prywatnego repozytorium. Token wpisuje się raz. */
+@Composable
+private fun AutoDownload(model: AppViewModel) {
+    Section("Automatyczne pobieranie") {
+        model.syncMessage?.let { Text(it) }
+        if (model.hasToken) {
+            Text("Dane sprawdzane są przy każdym uruchomieniu.", style = MaterialTheme.typography.bodySmall)
+            Button(model::syncData, Modifier.fillMaxWidth().heightIn(min = 56.dp), enabled = !model.syncing) {
+                Text("Sprawdź teraz")
+            }
+            var confirm by remember { mutableStateOf(false) }
+            TextButton({ if (confirm) { model.removeToken(); confirm = false } else confirm = true }) {
+                Text(if (confirm) "Na pewno usunąć token?" else "Usuń token")
+            }
+        } else {
+            Text("Wklej token GitHuba z prawem „Contents: Read-only” tylko do repozytorium ${BuildConfig.DATA_REPO}.")
+            // Celowo bez rememberSaveable: token nie ma trafiać do zapisanego stanu ekranu.
+            var token by remember { mutableStateOf("") }
+            OutlinedTextField(
+                token, { token = it }, Modifier.fillMaxWidth().testTag("token"),
+                label = { Text("Token") }, singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
+            )
+            Button(
+                { model.saveToken(token) },
+                Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                enabled = token.isNotBlank(),
+            ) { Text("Zapisz token") }
         }
     }
 }

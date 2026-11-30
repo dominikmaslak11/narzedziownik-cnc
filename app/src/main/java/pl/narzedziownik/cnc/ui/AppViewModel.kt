@@ -19,9 +19,20 @@ import pl.narzedziownik.cnc.domain.CatalogItem
 import pl.narzedziownik.cnc.domain.CuttingSpeed
 import pl.narzedziownik.cnc.domain.SpeedGroup
 import pl.narzedziownik.cnc.domain.Speeds
-import org.json.JSONObject
 import java.io.File
 import java.io.IOException
+import java.net.ConnectException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import pl.narzedziownik.cnc.BuildConfig
+import pl.narzedziownik.cnc.data.DataSync
+import pl.narzedziownik.cnc.data.GitHubData
+import pl.narzedziownik.cnc.data.PrefsSyncMemory
+import pl.narzedziownik.cnc.data.SecretStore
+import pl.narzedziownik.cnc.data.TokenStore
+import pl.narzedziownik.cnc.domain.DataFile
 import pl.narzedziownik.cnc.domain.CodeBook
 import pl.narzedziownik.cnc.domain.KnownCode
 import pl.narzedziownik.cnc.scan.readPhoto
@@ -78,6 +89,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // Dane katalogowe: pliki w prywatnym katalogu aplikacji.
     private val catalogDir = File(app.filesDir, "baza")
+    private val dataLock = Mutex()
     var catalog by mutableStateOf(Catalog.EMPTY)
         private set
     var speeds by mutableStateOf(Speeds.EMPTY)
@@ -100,29 +112,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         open(Screen.CATALOG)
     }
 
-    /** Zawartość jednego pliku danych: narzędzia albo prędkości skrawania. */
-    private class Data(val catalog: Catalog, val speeds: Speeds, val fileName: String) {
-        companion object {
-            fun parse(text: String): Data {
-                val root = JSONObject(text)
-                if (Speeds.isSpeedFile(root)) {
-                    val speeds = Speeds.parse(root)
-                    if (speeds.isEmpty) throw IOException("Plik nie zawiera danych")
-                    return Data(Catalog.EMPTY, speeds, "predkosci.json")
-                }
-                val catalog = Catalog.parse(text)
-                if (catalog.isEmpty) throw IOException("Plik nie zawiera danych")
-                val source = (catalog.holders.firstOrNull() ?: catalog.inserts.first()).catalog
-                return Data(catalog, Speeds.EMPTY, source.replace(Regex("[^A-Za-z0-9._-]"), "_") + ".json")
-            }
-        }
-    }
-
     private fun loadData(): Pair<Catalog, Speeds> = catalogDir.listFiles { f -> f.extension == "json" }.orEmpty()
         .sortedBy { it.name }
         .fold(Catalog.EMPTY to Speeds.EMPTY) { (catalog, speeds), file ->
             try {
-                val data = Data.parse(file.readText())
+                val data = DataFile.parse(file.readText())
                 catalog + data.catalog to speeds + data.speeds
             } catch (e: Exception) {
                 Log.w("Katalog", "Pomijam uszkodzony plik ${file.name}", e)
@@ -158,7 +152,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 show(
                     withContext(Dispatchers.IO) {
                         val text = read()
-                        val data = Data.parse(text)
+                        val data = DataFile.parse(text)
                         catalogDir.mkdirs()
                         File(catalogDir, data.fileName).writeText(text)
                         loadData()
@@ -174,7 +168,78 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // Automatyczne pobieranie z prywatnego repozytorium.
+    private val tokens: TokenStore = SecretStore(app)
+    private val syncMemory = PrefsSyncMemory(app)
+    var hasToken by mutableStateOf(false)
+        private set
+    var syncing by mutableStateOf(false)
+        private set
+    var syncMessage by mutableStateOf<String?>(null)
+        private set
+
+    /** Zapisuje token i od razu pobiera dane. */
+    fun saveToken(token: String) {
+        val clean = token.trim()
+        if (!TOKEN.matches(clean)) {
+            syncMessage = "To nie wygląda na token GitHuba."
+            return
+        }
+        try {
+            tokens.write(clean)
+        } catch (e: Exception) {
+            Log.w("Dane", "Nie można zapisać tokena", e)
+            syncMessage = "Nie udało się bezpiecznie zapisać tokena na tym telefonie."
+            return
+        }
+        hasToken = true
+        syncData()
+    }
+
+    fun removeToken() {
+        tokens.write(null)
+        hasToken = false
+        syncMessage = null
+    }
+
+    fun syncData() {
+        if (syncing) return
+        viewModelScope.launch { sync() }
+    }
+
+    private suspend fun sync() {
+        val token = withContext(Dispatchers.IO) { tokens.read() }
+        hasToken = token != null
+        if (token == null) return
+        syncing = true
+        syncMessage = "Sprawdzam, czy są nowe dane…"
+        try {
+            val result = withContext(Dispatchers.IO) {
+                dataLock.withLock { DataSync(GitHubData(BuildConfig.DATA_REPO, token), catalogDir, syncMemory).run() }
+            }
+            if (result.downloaded + result.removed > 0) show(withContext(Dispatchers.IO) { loadData() })
+            syncMessage = when {
+                result.failed.isNotEmpty() -> "Nie pobrano: " + result.failed.joinToString("; ")
+                result.downloaded + result.removed > 0 -> "Zaktualizowano dane (pobrane pliki: ${result.downloaded})."
+                else -> "Dane są aktualne."
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w("Dane", "Pobieranie nieudane", e)
+            val reason = if (e is UnknownHostException || e is ConnectException || e is SocketTimeoutException) {
+                "brak połączenia z internetem"
+            } else {
+                e.message
+            }
+            syncMessage = "Nie sprawdzono danych: $reason. Działam na zapisanych."
+        } finally {
+            syncing = false
+        }
+    }
+
     fun clearCatalog() {
+        syncMemory.entries = emptyMap()
         catalogDir.deleteRecursively()
         catalog = Catalog.EMPTY
         speeds = Speeds.EMPTY
@@ -185,6 +250,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             show(withContext(Dispatchers.IO) { loadData() })
             catalogLoading = false
+            // Przy każdym uruchomieniu: najpierw zapisane dane, potem nowsze ze źródła.
+            sync()
         }
     }
 
@@ -247,6 +314,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 }
+
+private val TOKEN = Regex("[A-Za-z0-9_]{20,255}")
 
 private const val MAX_FILE = 30 * 1024 * 1024
 

@@ -4,8 +4,9 @@ Aplikacja na Androida pomagająca tokarzom i frezerom CNC dobierać narzędzia s
 
 ## Stan
 
-Wersja 0.5:
+Wersja 0.6:
 
+- automatyczne pobieranie danych z prywatnego repozytorium (token tylko do odczytu, szyfrowany na telefonie),
 - prędkości skrawania z katalogów (Iscar, Kennametal) w kreatorze toczenia, z numerem strony,
 - katalog: wyszukiwanie oprawek i płytek oraz dopasowanie według płytki wzorcowej (dane wczytywane z pliku),
 - motyw ciemny, jasny i o wysokim kontraście,
@@ -40,6 +41,13 @@ są chronione prawem autorskim i nie są tu publikowane.
 
 Programy w `tools/ekstrakcja` tworzą z własnej kopii katalogu plik `.json`, który wczytuje się
 w aplikacji („Katalog” → „Wczytaj plik danych”). Pliku nie należy udostępniać dalej.
+
+## Automatyczne dane
+
+`tools/publikuj_dane.sh` wysyła pliki danych do prywatnego repozytorium (odmawia, gdy nie jest prywatne).
+W aplikacji: „Katalog” → „Automatyczne pobieranie” → token typu *fine-grained* z dostępem tylko do tego
+repozytorium i uprawnieniem *Contents: Read-only*. Przez kabel można go wpisać skryptem
+`tools/wpisz_token.sh`.
 
 ## Aktualizacje
 

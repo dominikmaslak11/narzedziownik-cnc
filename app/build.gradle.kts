@@ -29,6 +29,8 @@ android {
         // Tylko telefony ARM: biblioteki rozpoznawania obrazu są duże.
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
         buildConfigField("String", "UPDATE_REPO", "\"dominikmaslak11/narzedziownik-cnc\"")
+        // Prywatne repozytorium z danymi katalogowymi; dostęp wymaga tokena wpisanego w aplikacji.
+        buildConfigField("String", "DATA_REPO", "\"dominikmaslak11/narzedziownik-cnc-dane\"")
     }
 
     signingConfigs {
