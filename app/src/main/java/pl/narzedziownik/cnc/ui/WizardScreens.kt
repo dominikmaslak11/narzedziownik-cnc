@@ -134,6 +134,7 @@ private fun InsertCard(title: String, insert: Insert, model: AppViewModel) {
         Text(insert.code, style = MaterialTheme.typography.headlineMedium)
         ShapeDrawing(insert.shape, Modifier.width(140.dp), FIXING.getValue(insert.fixing).hole, insert.radiusMm)
         Text("${insert.shape.title}, krawędź ${insert.edgeLength?.pl()} mm, promień ${insert.radiusMm?.pl()} mm")
+        CatalogButton(model, insert.code)
         OutlinedButton({
             model.decode(insert.code)
         }) { Text("Szczegóły i oprawki") }

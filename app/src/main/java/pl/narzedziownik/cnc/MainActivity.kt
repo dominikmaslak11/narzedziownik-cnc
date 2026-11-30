@@ -10,12 +10,12 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import pl.narzedziownik.cnc.ui.AppTheme
+import pl.narzedziownik.cnc.ui.ThemeMode
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import pl.narzedziownik.cnc.domain.Threads
 import pl.narzedziownik.cnc.ui.AppContent
@@ -33,18 +33,12 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (BuildConfig.DEBUG && savedInstanceState == null) openForTesting()
-        // Aplikacja jest zawsze ciemna, więc ikony pasków systemowych muszą być jasne.
-        val bars = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
-        enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
+        applySystemBars(app.theme)
         setContent {
-            MaterialTheme(
-                colorScheme = darkColorScheme(
-                    primary = Color(0xFFFFC107),
-                    onPrimary = Color(0xFF1B1B1B),
-                    background = Color(0xFF121416),
-                    surface = Color(0xFF121416),
-                )
-            ) {
+            val theme = app.theme
+            // Ikony pasków systemowych i tło okna muszą pasować do motywu.
+            LaunchedEffect(theme) { applySystemBars(theme) }
+            AppTheme(theme, onSwitch = app::switchTheme) {
                 Surface(Modifier.fillMaxSize()) {
                     val state by updates.state.collectAsStateWithLifecycle()
                     when (val s = state) {
@@ -63,10 +57,30 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun applySystemBars(theme: ThemeMode) {
+        val clear = android.graphics.Color.TRANSPARENT
+        val light = theme == ThemeMode.LIGHT
+        val bars = if (light) SystemBarStyle.light(clear, clear) else SystemBarStyle.dark(clear)
+        enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
+        val background = when (theme) {
+            ThemeMode.DARK -> 0xFF121416
+            ThemeMode.LIGHT -> 0xFFFFFBF2
+            ThemeMode.CONTRAST -> 0xFF000000
+        }
+        window.decorView.setBackgroundColor(background.toInt())
+    }
+
     /** Tylko wersja testowa: `am start ... --es ekran DECODER --es cecha WNMG080408`. */
     private fun openForTesting() {
         intent.getStringExtra("cecha")?.let { app.decoderText = it }
         val photo = intent.getStringExtra("zdjecie")
+        ThemeMode.entries.firstOrNull { it.name == intent.getStringExtra("motyw") }?.let(app::switchTheme)
+        // Plik danych testowych również z katalogu plików wersji testowej.
+        intent.getStringExtra("baza")?.let { name ->
+            val file = File(getExternalFilesDir(null), File(name).name)
+            app.importCatalog { file.readText() }
+        }
+        intent.getStringExtra("szukaj")?.let { app.catalogQuery = it }
         val screen = Screen.entries.firstOrNull { it.name == intent.getStringExtra("ekran") } ?: return
         app.open(screen)
         // Zdjęcie testowe leży w katalogu plików wersji testowej.

@@ -23,6 +23,7 @@ fun HomeScreen(warning: String?, onRetry: () -> Unit, onOpen: (Screen) -> Unit) 
         )
         Tiles(
             listOf(
+                Choice(Screen.CATALOG, "Katalog", "Oprawka ↔ płytka z danych producenta"),
                 Choice(Screen.SCANNER, "Skaner", "Kody i napisy na pudełkach"),
                 Choice(Screen.CODES, "Moje kody", "Zapamiętane pudełka"),
                 Choice(Screen.DECODER, "Dekoder cech", "Płytki, noże, wytaczaki, płytki do gwintów"),
@@ -32,7 +33,7 @@ fun HomeScreen(warning: String?, onRetry: () -> Unit, onOpen: (Screen) -> Unit) 
             onSelect = onOpen,
         )
         Section("W przygotowaniu") {
-            Text("0.4 – katalogi: Sandvik, Iscar, Kennametal")
+            Text("Iscar i Kennametal w katalogu, parametry skrawania")
         }
     }
 }

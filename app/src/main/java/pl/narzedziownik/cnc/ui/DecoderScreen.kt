@@ -68,6 +68,7 @@ fun DecoderScreen(model: AppViewModel) {
         }
         if (result is Holder) ShapeDrawing(result.shape, Modifier.width(150.dp))
         Section("Co oznacza") { Facts(result.details) }
+        if (result !is ThreadInsert) CatalogButton(model, result.code)
         when (result) {
             is Insert -> {
                 Section("Sprawdź, czy pasuje do oprawki") {

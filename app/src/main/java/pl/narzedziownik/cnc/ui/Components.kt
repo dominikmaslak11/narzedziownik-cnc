@@ -27,6 +27,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.KeyboardType
@@ -36,7 +37,11 @@ import androidx.compose.ui.unit.dp
 @Composable
 fun Page(title: String, onBack: (() -> Unit)?, scrollKey: Any = title, content: @Composable ColumnScope.() -> Unit) {
     Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
-        if (onBack != null) TextButton(onBack, Modifier.padding(horizontal = 4.dp)) { Text("‹ Wstecz") }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (onBack != null) TextButton(onBack) { Text("‹ Wstecz") }
+            Spacer(Modifier.weight(1f))
+            ThemeButton()
+        }
         // Nowa zawartość (np. kolejne pytanie) zaczyna się od góry.
         key(scrollKey) {
             Column(
@@ -74,6 +79,7 @@ fun <T> Tiles(choices: List<Choice<T>>, columns: Int = 2, selected: T? = null, o
                 Card(
                     Modifier.weight(1f).fillMaxHeight().heightIn(min = 72.dp).clickable { onSelect(choice.value) },
                     colors = colors,
+                    border = cardBorder(),
                 ) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         choice.picture?.invoke()
@@ -91,7 +97,7 @@ fun <T> Tiles(choices: List<Choice<T>>, columns: Int = 2, selected: T? = null, o
 
 @Composable
 fun Section(title: String, content: @Composable ColumnScope.() -> Unit) {
-    Card(Modifier.fillMaxWidth()) {
+    Card(Modifier.fillMaxWidth(), border = cardBorder()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
             content()

@@ -4,8 +4,10 @@ Aplikacja na Androida pomagająca tokarzom i frezerom CNC dobierać narzędzia s
 
 ## Stan
 
-Wersja 0.3:
+Wersja 0.4:
 
+- katalog: wyszukiwanie oprawek i płytek oraz dopasowanie według płytki wzorcowej (dane wczytywane z pliku),
+- motyw ciemny, jasny i o wysokim kontraście,
 - skaner kodów (kreskowe, QR, Data Matrix) i cech z etykiet, także ze zdjęcia,
 - pamięć rozpoznanych kodów (tylko na telefonie) i wyszukiwanie online,
 - kreator toczenia, wytaczania i gwintów,
@@ -19,7 +21,7 @@ sprawdź dane producenta płytki.
 
 | Wersja | Zakres |
 |---|---|
-| 0.4 | Dane katalogowe (na start Sandvik, Iscar, Kennametal), wyszukiwarka |
+| 0.4.x | Dane Iscar i Kennametal, parametry skrawania z katalogów |
 | 0.5 | Frezowanie, przecinanie, systemy firmowe |
 | 0.6 | Asystent AI |
 
@@ -33,6 +35,9 @@ Wyszukiwanie online otwiera przeglądarkę dopiero po dotknięciu przycisku.
 
 Repozytorium zawiera wyłącznie kod. Katalogi producentów, ich grafiki i dane z nich
 są chronione prawem autorskim i nie są tu publikowane.
+
+Programy w `tools/ekstrakcja` tworzą z własnej kopii katalogu plik `.json`, który wczytuje się
+w aplikacji („Katalog” → „Wczytaj plik danych”). Pliku nie należy udostępniać dalej.
 
 ## Aktualizacje
 

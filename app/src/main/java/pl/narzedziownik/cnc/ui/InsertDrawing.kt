@@ -26,6 +26,7 @@ import kotlin.math.tan
 
 private val Carbide = Color(0xFFFFC107)
 private val Edge = Color(0xFFFFF3C4)
+private val EdgeOnLight = Color(0xFF3D2E00)
 private val Dark = Color(0xFF121416)
 /** Wnętrze otworu na przekroju: ciemniejsze od węglika, żeby płytka nie wyglądała na dwie części. */
 private val Bore = Color(0xFF6B5200)
@@ -36,6 +37,8 @@ private val Bore = Color(0xFF6B5200)
  */
 @Composable
 fun ShapeDrawing(shape: Shape, modifier: Modifier = Modifier, hole: Hole = Hole.CYLINDRICAL, radiusMm: Double? = null) {
+    // Na jasnym tle obrys musi być ciemny.
+    val edge = if (LocalThemeMode.current == ThemeMode.LIGHT) EdgeOnLight else Edge
     Canvas(modifier.fillMaxWidth().aspectRatio(1f).semantics { contentDescription = "Płytka: ${shape.title}" }) {
         val center = Offset(size.width / 2, size.height / 2)
         val points = Geometry.outline(shape.angles)
@@ -48,7 +51,7 @@ fun ShapeDrawing(shape: Shape, modifier: Modifier = Modifier, hole: Hole = Hole.
             val rounding = (0.08 + (radiusMm ?: 0.8) * 0.09).toFloat() * scale
             val path = roundedPath(points, center, scale, rounding)
             drawPath(path, Carbide)
-            drawPath(path, Edge, style = Stroke(scale * 0.04f))
+            drawPath(path, edge, style = Stroke(scale * 0.04f))
         }
         // Okrąg wpisany
         drawCircle(

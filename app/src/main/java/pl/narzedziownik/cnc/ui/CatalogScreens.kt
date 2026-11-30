@@ -1,0 +1,161 @@
+package pl.narzedziownik.cnc.ui
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import pl.narzedziownik.cnc.domain.CatalogHolder
+import pl.narzedziownik.cnc.domain.CatalogInsert
+import pl.narzedziownik.cnc.domain.CatalogItem
+import pl.narzedziownik.cnc.domain.Decoder
+import pl.narzedziownik.cnc.domain.FIXING
+import pl.narzedziownik.cnc.domain.Insert
+
+private const val PAGE_SIZE = 30
+
+@Composable
+fun CatalogScreen(model: AppViewModel) {
+    val catalog = model.catalog
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) model.importCatalog(uri)
+    }
+    Page("Katalog", model::back) {
+        model.catalogMessage?.let { Warning(it) }
+        if (!catalog.isEmpty) {
+            OutlinedTextField(
+                model.catalogQuery, { model.catalogQuery = it }, Modifier.fillMaxWidth().testTag("szukaj"),
+                label = { Text("Cecha lub jej fragment") }, singleLine = true,
+            )
+            val holders = catalog.searchHolders(model.catalogQuery)
+            val inserts = catalog.searchInserts(model.catalogQuery)
+            if (model.catalogQuery.trim().length >= 2 && holders.isEmpty() && inserts.isEmpty()) {
+                Text("Nie ma tego w wczytanych katalogach.")
+            }
+            Results("Oprawki", holders, model)
+            Results("Płytki", inserts, model)
+            Text(
+                "W bazie: ${catalog.holders.size} oprawek i ${catalog.inserts.size} płytek.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        } else if (!model.catalogLoading) {
+            Text("Nie ma jeszcze danych. Wczytaj plik .json przygotowany na komputerze.")
+        }
+        if (model.catalogLoading) Text("Wczytuję…")
+        OutlinedButton(
+            { picker.launch(arrayOf("application/json", "application/octet-stream")) },
+            Modifier.fillMaxWidth().heightIn(min = 56.dp),
+            enabled = !model.catalogLoading,
+        ) { Text("Wczytaj plik danych") }
+        if (!catalog.isEmpty) {
+            var confirm by remember { mutableStateOf(false) }
+            TextButton({ if (confirm) { model.clearCatalog(); confirm = false } else confirm = true }) {
+                Text(if (confirm) "Na pewno usunąć wszystkie dane?" else "Usuń dane katalogowe")
+            }
+        }
+    }
+}
+
+/** Lista wyników pokazywana porcjami. */
+@Composable
+private fun Results(title: String, items: List<CatalogItem>, model: AppViewModel) {
+    if (items.isEmpty()) return
+    var limit by remember(title, items.size) { mutableStateOf(PAGE_SIZE) }
+    Section("$title (${items.size})") {
+        items.take(limit).forEach { item ->
+            OutlinedButton({ model.openItem(item) }, Modifier.fillMaxWidth()) {
+                Text("${item.code}\n${item.maker}, str. ${item.page}", Modifier.fillMaxWidth())
+            }
+        }
+        if (items.size > limit) TextButton({ limit += PAGE_SIZE }) { Text("Pokaż więcej") }
+    }
+}
+
+@Composable
+fun CatalogItemScreen(model: AppViewModel) {
+    val item = model.item ?: return
+    Page(item.code, model::back, scrollKey = item) {
+        val iso = Decoder.decode(if (item is CatalogHolder) item.referenceInsert else item.code) as? Insert
+        if (iso != null) {
+            ShapeDrawing(iso.shape, Modifier.width(140.dp), FIXING.getValue(iso.fixing).hole, iso.radiusMm)
+        }
+        Section(item.maker) {
+            Facts(
+                buildList {
+                    add("Rodzina" to item.family)
+                    if (item is CatalogHolder) add("Płytka wzorcowa wg katalogu" to item.referenceInsert)
+                    add("Rozmiar (SSC)" to item.size)
+                    addAll(item.dimensions)
+                    add("Źródło" to "${item.catalog}, strona ${item.page} pliku PDF")
+                },
+            )
+        }
+        when (item) {
+            is CatalogInsert -> {
+                Section("Gatunki") {
+                    if (item.grades.isEmpty()) Text("Brak danych o gatunkach.")
+                    Facts(
+                        item.grades.groupBy { it.iso }.map { (group, grades) ->
+                            "Materiał $group" to grades.sortedBy { !it.firstChoice }.joinToString(", ") {
+                                if (it.firstChoice) "${it.name} (pierwszy wybór)" else it.name
+                            }
+                        },
+                    )
+                }
+                val holders = remember(item, model.catalog) { model.catalog.holdersFor(item) }
+                if (holders.isEmpty()) Text("Nie znalazłem w bazie oprawki do tej płytki.")
+                Results("Pasujące oprawki", holders, model)
+            }
+            is CatalogHolder -> {
+                val all = remember(item, model.catalog) { model.catalog.insertsFor(item) }
+                var material by rememberSaveable(item.code) { mutableStateOf("") }
+                val groups = all.flatMap { it.grades }.map { it.iso }.distinct()
+                if (groups.isNotEmpty()) {
+                    Text("Materiał:")
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        groups.forEach {
+                            FilterChip(selected = it == material, onClick = { material = if (it == material) "" else it }, label = { Text(it) })
+                        }
+                    }
+                }
+                val shown = if (material.isEmpty()) all else all.filter { insert -> insert.grades.any { it.iso == material } }
+                if (shown.isEmpty()) Text("Nie znalazłem w bazie płytek do tej oprawki.")
+                Results("Pasujące płytki", shown, model)
+            }
+        }
+        Text(
+            "Dopasowanie wynika z płytki wzorcowej i oznaczeń ISO. Przed zamówieniem potwierdź w katalogu.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+    }
+}
+
+/** Przycisk przejścia do wyszukiwania w katalogu, gdy są wczytane dane. */
+@Composable
+fun CatalogButton(model: AppViewModel, query: String) {
+    if (!model.catalog.isEmpty) {
+        Button({ model.searchCatalog(query) }, Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
+            Text("Szukaj w katalogu")
+        }
+    }
+}

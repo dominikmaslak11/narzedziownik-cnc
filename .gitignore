@@ -13,3 +13,4 @@ keystore.properties
 dane/
 katalogi/
 *.pdf
+__pycache__/

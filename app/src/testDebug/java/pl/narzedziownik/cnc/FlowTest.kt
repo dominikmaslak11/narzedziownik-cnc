@@ -21,6 +21,8 @@ import org.junit.Rule
 import pl.narzedziownik.cnc.scan.ScannedCode
 import pl.narzedziownik.cnc.ui.AppViewModel
 import pl.narzedziownik.cnc.ui.ScanState
+import pl.narzedziownik.cnc.ui.ThemeMode
+import androidx.compose.ui.test.onNodeWithContentDescription
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -61,6 +63,47 @@ class FlowTest {
         tap("Dekoder cech")
         ui.onNodeWithTag("cecha").performTextInput("CCMT09T304")
         shot("dekoder")
+    }
+
+    private fun theme(name: String) {
+        ui.onNodeWithContentDescription("Zmień motyw").performClick()
+        ui.onNodeWithText(name, substring = true).performClick()
+        ui.waitForIdle()
+    }
+
+    @Test fun themesSwitchAndAreRemembered() {
+        theme("Jasny")
+        shot("jasny")
+        theme("Wysoki kontrast")
+        shot("kontrast")
+        val model = ui.runOnUiThread { ViewModelProvider(ui.activity)[AppViewModel::class.java] }
+        assertEquals(ThemeMode.CONTRAST, model.theme)
+        // Nowy model (jak po ponownym uruchomieniu) odczytuje zapisany motyw. Bierzemy aplikację modelu,
+        // bo fabryka ViewModeli w testach pamięta obiekt aplikacji z pierwszego testu.
+        val restarted = ui.runOnUiThread { AppViewModel(model.getApplication()) }
+        assertEquals(ThemeMode.CONTRAST, restarted.theme)
+        theme("Ciemny")
+        assertEquals(ThemeMode.DARK, model.theme)
+    }
+
+    @Test fun catalogImportSearchAndMatching() {
+        tap("Oprawka ↔ płytka")
+        val data = """{"maker":"Test","source":"t.pdf",
+            "holders":[{"code":"PCLNR 2525M 12","SSC":"12","MIID":"CNMG 12 04 08","page":1}],
+            "inserts":[{"code":"CNMG 12 04 04-AA","SSC":"12","page":3,"grades":[{"iso":"P","grade":"G1","first":true}]}]}"""
+        ui.runOnUiThread { ViewModelProvider(ui.activity)[AppViewModel::class.java].importCatalog { data } }
+        ui.waitUntil(10_000) { ui.onAllNodesWithText("W bazie: 1", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithTag("szukaj").performTextInput("pclnr")
+        tap("PCLNR 2525M 12")
+        see("Pasujące płytki (1)")
+        shot("katalog")
+        tap("CNMG 12 04 04-AA")
+        see("G1 (pierwszy wybór)")
+        see("Pasujące oprawki (1)")
+        back()
+        see("Pasujące płytki (1)")
+        back()
+        see("W bazie: 1")
     }
 
     @Test fun scannedCodeCanBeRememberedAndDecoded() {
