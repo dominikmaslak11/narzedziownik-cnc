@@ -18,6 +18,10 @@ fun HomeScreen(warning: String?, onRetry: () -> Unit, onOpen: (Screen) -> Unit) 
             TextButton(onRetry) { Text("Sprawdź ponownie") }
         }
         Tiles(
+            listOf(Choice(Screen.ASSISTANT, "Asystent (eksperyment)", "Napisz, czego szukasz")),
+            columns = 1, onSelect = onOpen,
+        )
+        Tiles(
             listOf(Choice(Screen.WIZARD, "Kreator narzędzia", "Toczenie i gwinty, krok po kroku")),
             columns = 1, selected = Screen.WIZARD, onSelect = onOpen,
         )

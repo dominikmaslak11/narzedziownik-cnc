@@ -221,6 +221,24 @@ class FlowTest {
         see("Znalezione (1)")
     }
 
+    @Test fun assistantAnswersAndOpensDrill() {
+        val model = ui.runOnUiThread { ViewModelProvider(ui.activity)[AppViewModel::class.java] }
+        val data = """{"kind":"drills","maker":"Ingersoll","source":"t.pdf","items":[
+          {"type":"body","code":"TCAP 99R-T","DC":"99","MIID":"XCMT 9904","page":1,"printed":1},
+          {"type":"insert","code":"XCMT 990404 TT","page":2,"tool_pages":[1]}]}"""
+        ui.runOnUiThread { model.importCatalog { data } }
+        ui.waitUntil(10_000) { shadowOf(Looper.getMainLooper()).idle(); !model.drills.isEmpty }
+        tap("Napisz, czego szukasz")
+        ui.onNodeWithTag("pytanie").performTextInput("wiertło tcap 99 płytki")
+        tap("Zapytaj")
+        see("XCMT 990404 TT")
+        shot("asystent")
+        tap("XCMT 990404 TT  (Ingersoll)")
+        see("Pasujące korpusy (1)")
+        back()
+        see("Wyczyść rozmowę")
+    }
+
     @Test fun scannedCodeCanBeRememberedAndDecoded() {
         tap("Kody i napisy")
         see("Włącz aparat")

@@ -31,6 +31,8 @@ data class Drill(
     val grades: List<String>,
     val toolPages: Set<Int>,
     val facts: List<Pair<String, String>>,
+    /** Zastrzeżenie o pochodzeniu danych; puste, gdy pochodzą wprost z katalogu. */
+    val caution: String = "",
 )
 
 data class DrillQuery(
@@ -149,6 +151,7 @@ class Drills(val items: List<Drill>) {
                         facts = FACTS.mapNotNull { (key, label) ->
                             r.optString(key).takeIf { it.isNotEmpty() }?.let { label to it.replace('.', ',') }
                         },
+                        caution = r.optString("caution"),
                     )
                 },
             )

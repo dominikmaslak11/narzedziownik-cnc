@@ -108,6 +108,7 @@ private fun DrillList(title: String, items: List<Drill>, model: AppViewModel) {
 fun DrillScreen(model: AppViewModel) {
     val drill = model.drill ?: return
     Page(drill.code, model::back, scrollKey = drill) {
+        if (drill.caution.isNotEmpty()) Warning(drill.caution)
         Section("${drill.maker} – ${drill.kind.title}") {
             Facts(
                 buildList {
@@ -115,7 +116,8 @@ fun DrillScreen(model: AppViewModel) {
                     addAll(drill.facts)
                     drill.coolant?.let { add("Chłodzenie" to if (it) "kanały wewnętrzne" else "bez kanałów") }
                     if (drill.grades.isNotEmpty()) add("Gatunki" to drill.grades.joinToString(", "))
-                    add("Źródło" to "${drill.catalog}, strona ${drill.page} pliku PDF")
+                    // Strona 0 oznacza źródło inne niż plik PDF.
+                    add("Źródło" to if (drill.page > 0) "${drill.catalog}, strona ${drill.page} pliku PDF" else drill.catalog)
                 },
             )
         }

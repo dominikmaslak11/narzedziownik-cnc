@@ -14,6 +14,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import pl.narzedziownik.cnc.domain.Assistant
+import pl.narzedziownik.cnc.domain.Knowledge
+import pl.narzedziownik.cnc.domain.Link
+import pl.narzedziownik.cnc.domain.Reply
 import pl.narzedziownik.cnc.domain.Breaker
 import pl.narzedziownik.cnc.domain.Breakers
 import pl.narzedziownik.cnc.domain.Catalog
@@ -49,7 +53,7 @@ import pl.narzedziownik.cnc.domain.Stage
 import pl.narzedziownik.cnc.domain.ThreadSpec
 import pl.narzedziownik.cnc.domain.ThreadStandard
 
-enum class Screen { HOME, WIZARD, TURNING, THREAD, DECODER, SHAPES, CALCULATORS, SCANNER, CODES, CATALOG, ITEM, MATERIALS, DRILLS, DRILL }
+enum class Screen { HOME, WIZARD, TURNING, THREAD, DECODER, SHAPES, CALCULATORS, SCANNER, CODES, CATALOG, ITEM, MATERIALS, DRILLS, DRILL, ASSISTANT }
 
 /** Odpowiedzi kreatora toczenia. [step] to numer bieżącego pytania. */
 class TurningForm {
@@ -133,6 +137,29 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun openDrill(selected: Drill) {
         drillStack.add(selected)
         stack.add(Screen.DRILL)
+    }
+
+    var question by mutableStateOf("")
+    val chat = mutableStateListOf<Pair<String, Reply>>()
+
+    fun ask() {
+        val asked = question.trim()
+        if (asked.isEmpty() || catalogLoading) return
+        chat.add(asked to Assistant.answer(asked, Knowledge(drills, catalog, materials)))
+        if (chat.size > 30) chat.removeAt(0)
+        question = ""
+    }
+
+    fun follow(link: Link) {
+        when (link) {
+            is Link.ToDrill -> openDrill(link.drill)
+            is Link.ToItem -> openItem(link.item)
+            is Link.ToDecoder -> decode(link.code)
+            is Link.ToMaterial -> {
+                materialQuery = link.query
+                open(Screen.MATERIALS)
+            }
+        }
     }
 
     var materialQuery by mutableStateOf("")

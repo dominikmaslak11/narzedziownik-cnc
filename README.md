@@ -4,8 +4,10 @@ Aplikacja na Androida pomagająca tokarzom i frezerom CNC dobierać narzędzia s
 
 ## Stan
 
-Wersja 0.9:
+Wersja 0.10:
 
+- eksperymentalny asystent tekstowy (działa na słowach kluczowych i wczytanych danych, bez internetu),
+- narzędzia T-Cap i ich płytki,
 - wiertła: węglikowe, korpusy, głowice i płytki (dane z katalogu Iscar) z dopasowaniem,
 - posuw i głębokość skrawania dla łamaczy wióra Kennametal (w kreatorze i dekoderze),
 - wyszukiwarka materiałów: oznaczenie z różnych norm → grupa, opis i prędkości w kreatorze,
