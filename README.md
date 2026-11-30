@@ -4,8 +4,9 @@ Aplikacja na Androida pomagająca tokarzom i frezerom CNC dobierać narzędzia s
 
 ## Stan
 
-Wersja 0.8:
+Wersja 0.9:
 
+- wiertła: węglikowe, korpusy, głowice i płytki (dane z katalogu Iscar) z dopasowaniem,
 - posuw i głębokość skrawania dla łamaczy wióra Kennametal (w kreatorze i dekoderze),
 - wyszukiwarka materiałów: oznaczenie z różnych norm → grupa, opis i prędkości w kreatorze,
 - automatyczne pobieranie danych z prywatnego repozytorium (token tylko do odczytu, szyfrowany na telefonie),

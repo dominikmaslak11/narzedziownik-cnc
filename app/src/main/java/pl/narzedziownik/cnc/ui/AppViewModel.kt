@@ -19,6 +19,9 @@ import pl.narzedziownik.cnc.domain.Breakers
 import pl.narzedziownik.cnc.domain.Catalog
 import pl.narzedziownik.cnc.domain.CatalogItem
 import pl.narzedziownik.cnc.domain.CuttingSpeed
+import pl.narzedziownik.cnc.domain.Drill
+import pl.narzedziownik.cnc.domain.DrillKind
+import pl.narzedziownik.cnc.domain.Drills
 import pl.narzedziownik.cnc.domain.SpeedGroup
 import pl.narzedziownik.cnc.domain.Speeds
 import java.io.File
@@ -46,7 +49,7 @@ import pl.narzedziownik.cnc.domain.Stage
 import pl.narzedziownik.cnc.domain.ThreadSpec
 import pl.narzedziownik.cnc.domain.ThreadStandard
 
-enum class Screen { HOME, WIZARD, TURNING, THREAD, DECODER, SHAPES, CALCULATORS, SCANNER, CODES, CATALOG, ITEM, MATERIALS }
+enum class Screen { HOME, WIZARD, TURNING, THREAD, DECODER, SHAPES, CALCULATORS, SCANNER, CODES, CATALOG, ITEM, MATERIALS, DRILLS, DRILL }
 
 /** Odpowiedzi kreatora toczenia. [step] to numer bieżącego pytania. */
 class TurningForm {
@@ -73,6 +76,14 @@ class TurningForm {
     fun previous() {
         step -= if (preset != null && step == 2) 2 else 1
     }
+}
+
+class DrillForm {
+    var kind by mutableStateOf(DrillKind.SOLID)
+    var diameter by mutableStateOf("")
+    var depth by mutableStateOf("")
+    var coolant by mutableStateOf<Boolean?>(null)
+    var code by mutableStateOf("")
 }
 
 class ThreadForm {
@@ -113,6 +124,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var breakers by mutableStateOf(Breakers.EMPTY)
         private set
+    var drills by mutableStateOf(Drills.EMPTY)
+        private set
+    val drillForm = DrillForm()
+    private val drillStack = mutableStateListOf<Drill>()
+    val drill get() = drillStack.lastOrNull()
+
+    fun openDrill(selected: Drill) {
+        drillStack.add(selected)
+        stack.add(Screen.DRILL)
+    }
+
     var materialQuery by mutableStateOf("")
     var catalogLoading by mutableStateOf(true)
         private set
@@ -152,6 +174,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         speeds = files.fold(Speeds.EMPTY) { all, f -> all + f.speeds }
         materials = files.fold(Materials.EMPTY) { all, f -> all + f.materials }
         breakers = files.fold(Breakers.EMPTY) { all, f -> all + f.breakers }
+        drills = files.fold(Drills.EMPTY) { all, f -> all + f.drills }
         onDataLoaded()
     }
 
@@ -267,6 +290,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         speeds = Speeds.EMPTY
         materials = Materials.EMPTY
         breakers = Breakers.EMPTY
+        drills = Drills.EMPTY
+        drillStack.clear()
         items.clear()
     }
 
@@ -341,7 +366,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         when {
             screen == Screen.TURNING && turning.step > 0 -> turning.previous()
             screen == Screen.THREAD && thread.step > 0 -> thread.step--
-            canGoBack -> if (stack.removeAt(stack.lastIndex) == Screen.ITEM) items.removeLastOrNull()
+            canGoBack -> when (stack.removeAt(stack.lastIndex)) {
+                Screen.ITEM -> items.removeLastOrNull()
+                Screen.DRILL -> drillStack.removeLastOrNull()
+                else -> Unit
+            }
         }
     }
 }

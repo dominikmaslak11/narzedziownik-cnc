@@ -199,6 +199,28 @@ class FlowTest {
         shot("lamacz")
     }
 
+    @Test fun drillSearchAndHeadMatching() {
+        val model = ui.runOnUiThread { ViewModelProvider(ui.activity)[AppViewModel::class.java] }
+        val data = """{"kind":"drills","maker":"Iscar","source":"t.pdf","items":[
+          {"type":"body","code":"DCN TEST-8","DCN":"8.00","DCX":"8.49","SSC":"8.0","LU":"24","coolant":true,"page":2,"printed":10},
+          {"type":"head","code":"ICP TEST 082","DC":"8.20","SSC":"8","page":3,"tool_pages":[10],"grades":["IC9"]}]}"""
+        ui.runOnUiThread { model.importCatalog { data } }
+        ui.waitUntil(10_000) { shadowOf(Looper.getMainLooper()).idle(); !model.drills.isEmpty }
+        tap("Węglikowe, głowice")
+        tap("Korpus na wymienną głowicę")
+        ui.onNodeWithText("Średnica [mm]").performScrollTo().performTextInput("8,2")
+        shot("wiertla")
+        tap("DCN TEST-8")
+        see("Pasujące głowice (1)")
+        tap("ICP TEST 082")
+        see("Pasujące korpusy (1)")
+        shot("glowica")
+        back()
+        see("Pasujące głowice (1)")
+        back()
+        see("Znalezione (1)")
+    }
+
     @Test fun scannedCodeCanBeRememberedAndDecoded() {
         tap("Kody i napisy")
         see("Włącz aparat")

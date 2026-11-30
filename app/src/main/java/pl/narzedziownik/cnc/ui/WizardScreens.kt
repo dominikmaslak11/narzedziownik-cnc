@@ -60,10 +60,11 @@ fun WizardScreen(model: AppViewModel) {
             listOf(
                 Choice(Screen.TURNING, "Toczenie i wytaczanie", "Płytka, nóż, parametry", picture = { ShapeDrawing(Shape.C) }),
                 Choice(Screen.THREAD, "Gwint", "M, MF, UNC, UNF, G"),
+                Choice(Screen.DRILLS, "Wiertło", "Średnica, głębokość, chłodzenie"),
             ),
             onSelect = model::open,
         )
-        Text("Frezowanie, wiercenie i przecinanie dojdą w kolejnych wersjach.")
+        Text("Frezowanie i przecinanie dojdą w kolejnych wersjach.")
     }
 }
 
