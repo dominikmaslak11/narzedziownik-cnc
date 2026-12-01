@@ -9,6 +9,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -40,6 +41,9 @@ fun MaterialsScreen(model: AppViewModel) {
         var limit by remember(model.materialQuery) { mutableStateOf(PAGE_SIZE) }
         val cards = remember(model.materialQuery, model.cards) { model.cards.search(model.materialQuery) }
         cards.forEach { VerifiedCard(it, model) }
+        // Do historii trafia karta znaleziona jednoznacznie, nie każdy wynik wpisywania.
+        val single = cards.singleOrNull()
+        LaunchedEffect(single) { single?.let(model::rememberMaterial) }
         if (model.materialQuery.isBlank() && !model.cards.isEmpty) {
             Section("Sprawdzone karty") {
                 model.cards.cards.forEach { card ->

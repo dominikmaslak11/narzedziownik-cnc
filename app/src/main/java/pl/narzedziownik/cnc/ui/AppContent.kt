@@ -59,7 +59,7 @@ private fun DrawerList(model: AppViewModel, onOpen: (Screen) -> Unit) {
         )
         item(Screen.HOME, "Ekran główny")
         item(HOME_ASSISTANT.screen, HOME_ASSISTANT.title)
-        HOME_GROUPS.forEach { group ->
+        model.homeGroups.forEach { group ->
             GroupLabel(group, Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp))
             group.entries.forEach { item(it.screen, it.title) }
         }

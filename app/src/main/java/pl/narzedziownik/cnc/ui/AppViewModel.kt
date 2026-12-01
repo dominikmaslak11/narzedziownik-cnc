@@ -64,7 +64,10 @@ import pl.narzedziownik.cnc.domain.KnownCode
 import pl.narzedziownik.cnc.scan.readPhoto
 import pl.narzedziownik.cnc.domain.Contour
 import pl.narzedziownik.cnc.domain.Material
+import pl.narzedziownik.cnc.domain.MaterialCard
 import pl.narzedziownik.cnc.domain.MaterialCards
+import pl.narzedziownik.cnc.domain.Recent
+import pl.narzedziownik.cnc.domain.Usage
 import pl.narzedziownik.cnc.domain.MaterialEntry
 import pl.narzedziownik.cnc.domain.Materials
 import pl.narzedziownik.cnc.domain.Stage
@@ -164,6 +167,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val drill get() = drillStack.lastOrNull()
 
     fun openDrill(selected: Drill) {
+        remember(Recent("drill", selected.maker, selected.code))
         drillStack.add(selected)
         stack.add(Screen.DRILL)
     }
@@ -175,6 +179,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val hornTool get() = hornStack.lastOrNull()
 
     fun openHorn(tool: HornTool) {
+        remember(Recent("horn", "Horn", tool.code))
         hornStack.add(tool)
         stack.add(Screen.HORN_TOOL)
     }
@@ -202,6 +207,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val grooveTool get() = grooveStack.lastOrNull()
 
     fun openGroove(tool: GrooveTool) {
+        remember(Recent("groove", tool.maker, tool.code))
         grooveStack.add(tool)
         stack.add(Screen.GROOVING_TOOL)
     }
@@ -403,6 +409,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val item get() = items.lastOrNull()
 
     fun openItem(selected: CatalogItem) {
+        remember(Recent("item", selected.maker, selected.code))
         items.add(selected)
         stack.add(Screen.ITEM)
     }
@@ -656,6 +663,102 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val screen get() = stack.last()
     val canGoBack get() = stack.size > 1
 
+    // -------------------------------------------------------- pamięć używania
+
+    var usage by mutableStateOf(Usage.decode(settings.getString("uzycie", null)))
+        private set
+    private var recent by mutableStateOf(Recent.decode(settings.getString("ostatnie", null)))
+    var quickAccess by mutableStateOf(settings.getBoolean("szybki_dostep", false))
+        private set
+    var sortGroups by mutableStateOf(settings.getBoolean("grupy_wg_uzycia", false))
+        private set
+    var startOnLast by mutableStateOf(settings.getBoolean("start_od_ostatniej", false))
+        private set
+
+    /** Kolejność grup ustalana przy starcie, żeby nie przeskakiwały w trakcie pracy. */
+    var homeGroups by mutableStateOf(orderedGroups())
+        private set
+
+    private fun orderedGroups() =
+        if (sortGroups) usage.order(HOME_GROUPS) { group -> group.entries.map { it.screen.name } } else HOME_GROUPS
+
+    /** Historia powstaje dopiero, gdy któraś z opcji pamięci jest włączona. */
+    private val remembers get() = quickAccess || sortGroups || startOnLast
+
+    private fun track(screen: Screen) {
+        if (!remembers) return
+        if (HOME_GROUPS.none { group -> group.entries.any { it.screen == screen } } && screen != Screen.ASSISTANT) return
+        settings.edit().putString("ostatnia_funkcja", screen.name).apply()
+        // Asystent ma stałe miejsce na górze, więc nie zajmuje kafla.
+        if (screen == Screen.ASSISTANT) return
+        usage = usage.used(screen.name)
+        settings.edit().putString("uzycie", usage.encode()).apply()
+    }
+
+    private fun remember(item: Recent) {
+        if (!remembers) return
+        recent = Recent.push(recent, item)
+        settings.edit().putString("ostatnie", Recent.encode(recent)).apply()
+    }
+
+    /** Materiał, którego kartę oglądano. */
+    fun rememberMaterial(card: MaterialCard) = remember(Recent("material", "", card.aliases.first()))
+
+    fun frequentEntries(): List<HomeEntry> {
+        val all = HOME_GROUPS.flatMap { it.entries }
+        return usage.quick.mapNotNull { name -> all.firstOrNull { it.screen.name == name } }
+    }
+
+    /** Tylko to, co nadal jest w wczytanych danych. */
+    fun recentLinks(): List<RecentLink> = recent.mapNotNull { r ->
+        when (r.type) {
+            "item" -> (catalog.inserts + catalog.holders).firstOrNull { it.maker == r.maker && it.code == r.code }
+                ?.let { RecentLink(Screen.CATALOG, "${r.code}  (${r.maker})") { openItem(it) } }
+            "drill" -> drills.items.firstOrNull { it.maker == r.maker && it.code == r.code }
+                ?.let { RecentLink(Screen.DRILLS, "${r.code}  (${r.maker})") { openDrill(it) } }
+            "groove" -> (grooving.inserts + grooving.holders).firstOrNull { it.maker == r.maker && it.code == r.code }
+                ?.let { RecentLink(Screen.GROOVING, "${r.code}  (${r.maker})") { openGroove(it) } }
+            "horn" -> horn.tools.firstOrNull { it.code == r.code }
+                ?.let { RecentLink(Screen.HORN, "${r.code}  (Horn)") { openHorn(it) } }
+            "material" -> cards.cards.firstOrNull { r.code in it.aliases }?.let { card ->
+                RecentLink(Screen.MATERIALS, card.name) {
+                    materialQuery = r.code
+                    open(Screen.MATERIALS)
+                }
+            }
+            else -> null
+        }
+    }
+
+    fun switchQuickAccess(on: Boolean) {
+        quickAccess = on
+        settings.edit().putBoolean("szybki_dostep", on).apply()
+    }
+
+    fun switchSortGroups(on: Boolean) {
+        sortGroups = on
+        settings.edit().putBoolean("grupy_wg_uzycia", on).apply()
+        homeGroups = orderedGroups()
+    }
+
+    fun switchStartOnLast(on: Boolean) {
+        startOnLast = on
+        settings.edit().putBoolean("start_od_ostatniej", on).apply()
+    }
+
+    fun clearHistory() {
+        usage = Usage()
+        recent = emptyList()
+        settings.edit().remove("uzycie").remove("ostatnie").remove("ostatnia_funkcja").apply()
+        homeGroups = orderedGroups()
+    }
+
+    init {
+        // „Wstecz” z przywróconej funkcji prowadzi na ekran główny.
+        val last = settings.getString("ostatnia_funkcja", null)
+        if (startOnLast) Screen.entries.firstOrNull { it.name == last }?.let { stack.add(it) }
+    }
+
     var turning by mutableStateOf(TurningForm())
         private set
     var thread by mutableStateOf(ThreadForm())
@@ -664,6 +767,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var matchText by mutableStateOf("")
 
     fun open(screen: Screen) {
+        track(screen)
         if (screen == Screen.TURNING) turning = TurningForm()
         if (screen == Screen.THREAD) thread = ThreadForm()
         if (screen == Screen.SCANNER) scan.clear()

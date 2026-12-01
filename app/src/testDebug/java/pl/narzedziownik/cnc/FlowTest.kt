@@ -39,8 +39,59 @@ class FlowTest {
 
     /** Scenariusze chodzą po kaflach, więc ustawiają je niezależnie od domyślnego układu. */
     @org.junit.Before fun startOnTiles() {
-        ui.runOnUiThread { ViewModelProvider(ui.activity)[AppViewModel::class.java].switchLayout(HomeLayout.TILES) }
+        ui.runOnUiThread { 
+            val model = ViewModelProvider(ui.activity)[AppViewModel::class.java]
+            model.switchLayout(HomeLayout.TILES)
+            model.clearHistory()
+            model.switchQuickAccess(false)
+            model.switchSortGroups(false)
+            model.switchStartOnLast(false)
+        }
         ui.waitForIdle()
+    }
+
+    @Test fun quickAccessRemembersFunctionsAndTools() {
+        val base = System.getenv("BAZA_KATALOG")?.let(::File)
+        org.junit.Assume.assumeTrue(base != null && File(base, "taegutec_rowki.json").isFile)
+        val model = ui.runOnUiThread { ViewModelProvider(ui.activity)[AppViewModel::class.java] }
+        ui.waitUntil(10_000) { shadowOf(Looper.getMainLooper()).idle(); !model.catalogLoading }
+        listOf("karty_materialow.json", "taegutec_rowki.json").forEach { name ->
+            ui.runOnUiThread { model.importCatalog { File(base, name).readText() } }
+            ui.waitUntil(20_000) { shadowOf(Looper.getMainLooper()).idle(); !model.catalogLoading }
+        }
+        // Bez zgody w ustawieniach nic nie jest zapamiętywane.
+        repeat(3) { ui.runOnUiThread { model.openFromMenu(Screen.CALCULATORS) } }
+        ui.runOnUiThread { model.openFromMenu(Screen.HOME) }
+        assertEquals(emptyList<String>(), model.usage.quick)
+        ui.runOnUiThread {
+            model.switchQuickAccess(true)
+            model.switchLayout(HomeLayout.GROUPS)
+        }
+        ui.onNodeWithText("Najczęściej").assertDoesNotExist()
+        listOf(Screen.CALCULATORS, Screen.GROOVING, Screen.CALCULATORS, Screen.GROOVING).forEach {
+            ui.runOnUiThread { model.openFromMenu(it) }
+        }
+        ui.runOnUiThread { model.openGroove(model.grooving.inserts.first { it.code == "TDC 2" }) }
+        ui.waitForIdle()
+        ui.runOnUiThread { model.openFromMenu(Screen.MATERIALS); model.materialQuery = "35NCD16" }
+        ui.waitForIdle()
+        ui.runOnUiThread { model.openFromMenu(Screen.HOME) }
+        see("Najczęściej")
+        see("TDC 2  (TaeguTec)")
+        shot("szybki-dostep")
+        tap("36NiCrMo16")
+        assertEquals(Screen.MATERIALS, model.screen)
+        back()
+        tap("TDC 2  (TaeguTec)")
+        assertEquals(Screen.GROOVING_TOOL, model.screen)
+        back()
+        ui.runOnUiThread { model.switchSortGroups(true) }
+        ui.waitForIdle()
+        assertEquals("Materiały i obliczenia", model.homeGroups.first().title)
+        tap("Ustawienia: układ i wygląd")
+        ui.onNodeWithText("Wyczyść historię", substring = true).performScrollTo()
+        shot("szybki-ustawienia")
+        ui.runOnUiThread { model.clearHistory(); model.clearCatalog() }
     }
 
     @Test fun groupsAreTheDefaultLayout() {

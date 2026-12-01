@@ -78,11 +78,12 @@ val HOME_GROUPS = listOf(
 @Composable
 fun HomeScreen(model: AppViewModel, warning: String?, onRetry: () -> Unit) {
     val layout = model.homeLayout
-    val tab = model.homeTab.coerceIn(HOME_GROUPS.indices)
+    val groups = model.homeGroups
+    val tab = model.homeTab.coerceIn(groups.indices)
     val bar: (@Composable () -> Unit)? = if (layout != HomeLayout.TABS) null else {
         {
             NavigationBar {
-                HOME_GROUPS.forEachIndexed { i, group ->
+                groups.forEachIndexed { i, group ->
                     NavigationBarItem(
                         selected = i == tab,
                         onClick = { model.homeTab = i },
@@ -101,14 +102,15 @@ fun HomeScreen(model: AppViewModel, warning: String?, onRetry: () -> Unit) {
             Warning(warning)
             TextButton(onRetry) { Text("Sprawdź ponownie") }
         }
+        QuickAccess(model)
         when (layout) {
             HomeLayout.TILES -> TilesHome(model::open)
-            HomeLayout.LIST -> ListHome(model::open)
+            HomeLayout.LIST -> ListHome(groups, model::open)
             HomeLayout.GROUPS -> GroupsHome(model)
             HomeLayout.MENU -> MenuHome(model::open)
             HomeLayout.TABS -> {
                 AssistantTile(model::open)
-                val group = HOME_GROUPS[tab]
+                val group = groups[tab]
                 Text(group.title, style = MaterialTheme.typography.titleMedium)
                 Tiles(group.entries.map { it.choice() }, columns = 1, onSelect = model::open)
             }
@@ -165,10 +167,10 @@ fun GroupLabel(group: HomeGroup, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun ListHome(onOpen: (Screen) -> Unit) {
+private fun ListHome(groups: List<HomeGroup>, onOpen: (Screen) -> Unit) {
     Column {
         EntryRow(ASSISTANT, onOpen)
-        HOME_GROUPS.forEach { group ->
+        groups.forEach { group ->
             GroupLabel(group, Modifier.padding(top = 20.dp, bottom = 4.dp))
             group.entries.forEach { EntryRow(it, onOpen) }
         }
@@ -178,7 +180,7 @@ private fun ListHome(onOpen: (Screen) -> Unit) {
 @Composable
 private fun GroupsHome(model: AppViewModel) {
     AssistantTile(model::open)
-    HOME_GROUPS.forEach { group ->
+    model.homeGroups.forEach { group ->
         val open = group.title in model.openGroups
         Card(Modifier.fillMaxWidth(), border = cardBorder()) {
             Row(
