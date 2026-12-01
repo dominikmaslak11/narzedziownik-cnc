@@ -81,6 +81,8 @@ data class Knowledge(
     val threading: ThreadData = ThreadData.EMPTY,
     val hss: HssData = HssData.EMPTY,
     val grooving: Grooving = Grooving.EMPTY,
+    val cards: MaterialCards = MaterialCards.EMPTY,
+    val speeds: Speeds = Speeds.EMPTY,
 )
 
 /**
@@ -93,7 +95,7 @@ object Assistant {
         "• wiertło fi 8 węglik z chłodzeniem głębokość 40\n" +
         "• płytki SOMT 09 – jakie wiertło\n" +
         "• rowek w otworze 12 szerokość 2 głębokość 1\n" +
-        "• materiał 1.4301\n" +
+        "• materiał 1.4301 albo sama nazwa, np. 35NCD16\n" +
         "• gwint M20\n" +
         "• wiertło HSS fi 10 mosiądz – obroty i posuw\n" +
         "• TDC 2 nierdzewna – płytka do odcinania, parametry i oprawki\n" +
@@ -114,12 +116,13 @@ object Assistant {
         memory(message, text, knowledge.notes, topic)?.let { return it }
         val reply = parts(text, knowledge, topic)
             ?: hss(text, knowledge.hss)
-            ?: grooving(text, knowledge.grooving)
+            ?: grooving(text, knowledge.grooving, knowledge.cards.findIn(message))
             ?: speed(text, topic)
             ?: hornCode(message, knowledge.horn)
             ?: hornTask(text, knowledge.horn, topic)
             ?: family(text, knowledge.drills)
             ?: drillByDiameter(text, knowledge.drills, topic)
+            ?: card(message, knowledge)
             ?: material(message, text, knowledge.materials)
             ?: thread(text, knowledge.threading)
             ?: followUp(text, knowledge, topic)
@@ -250,7 +253,7 @@ object Assistant {
         "alumin" to listOf(21, 22), "mosiadz" to listOf(27), "42crmo4" to listOf(6, 7), "stal" to listOf(1, 2, 6),
     )
 
-    private fun grooving(asked: String, data: Grooving): Reply? {
+    private fun grooving(asked: String, data: Grooving, material: MaterialCard?): Reply? {
         if (data.isEmpty) return null
         // Gatunek bywa pisany z odstępem: „TT 9080”.
         val text = asked.replace(Regex("""\btt\s+(?=\d{4}\b)"""), "tt")
@@ -267,7 +270,7 @@ object Assistant {
         }
         val insert = inserts.firstOrNull { Grooving.normalize(it.code) == Grooving.normalize(family + size) }
             ?: inserts.singleOrNull()
-        if (insert != null) return grooveInsert(text, data, insert)
+        if (insert != null) return grooveInsert(text, data, insert, material)
         val found: List<GrooveTool> = inserts.ifEmpty { holders }
         if (found.isEmpty()) return null
         val what = if (inserts.isEmpty()) "listwy i oprawki" else "płytki"
@@ -277,7 +280,7 @@ object Assistant {
         )
     }
 
-    private fun grooveInsert(text: String, data: Grooving, insert: GrooveInsert): Reply {
+    private fun grooveInsert(text: String, data: Grooving, insert: GrooveInsert, material: MaterialCard?): Reply {
         val asked = when {
             Regex("""czolow|wewnetrz|w otworze""").containsMatchIn(text) -> GrooveOperation.FACE
             "rowek" in text || "rowk" in text || "toczen" in text -> GrooveOperation.GROOVING
@@ -299,8 +302,19 @@ object Assistant {
         // Przy nieznanym gatunku z pytania nie podstawiamy po cichu innego.
         val grade = if (named != null) named.takeIf { it in insert.grades }
         else "TT9080".takeIf { it in insert.grades } ?: insert.grades.firstOrNull()
-        if (table != null && grade != null) {
-            val wanted = GROOVE_WORDS.firstOrNull { it.first in text }?.second ?: listOf(2, 6, 14)
+        // Karta materiału ma pierwszeństwo; bez przypisanej grupy nie podajemy prędkości „na oko”.
+        val fromCard = material?.states?.mapNotNull { it.groups[insert.maker]?.toIntOrNull() }?.distinct()
+        material?.let {
+            lines += if (fromCard.isNullOrEmpty()) {
+                "${it.name}: nie mam dla tego materiału grupy w tabelach, więc nie podaję prędkości."
+            } else {
+                "${it.name} – grupy ${fromCard.joinToString(", ")} (moje przyporządkowanie, stany w karcie materiału)."
+            }
+            it.states.filter { state -> insert.maker !in state.groups }.takeIf { _ -> !fromCard.isNullOrEmpty() }
+                ?.forEach { state -> lines += "Stan „${state.title}” (${state.hardness}): tych prędkości nie stosuj." }
+        }
+        if (table != null && grade != null && fromCard?.isEmpty() != true) {
+            val wanted = fromCard ?: GROOVE_WORDS.firstOrNull { it.first in text }?.second ?: listOf(2, 6, 14)
             val rows = wanted.mapNotNull { n -> table.materials.firstOrNull { it.number == n && grade in it.speeds } }
             if (rows.isEmpty()) {
                 lines += "Katalog nie podaje prędkości dla $grade w tym materiale (${table.operation.title.lowercase()})."
@@ -310,7 +324,8 @@ object Assistant {
             }
         }
         lines += "Pasujące listwy i oprawki: ${data.holdersFor(insert).size} – pełna lista na ekranie płytki."
-        return Reply(lines.joinToString("\n"), listOf(Link.ToGroove(insert)))
+        val links = listOfNotNull(Link.ToGroove(insert), material?.let { Link.ToMaterial(it.aliases.first()) })
+        return Reply(lines.joinToString("\n"), links)
     }
 
     // ------------------------------------------------------------ części mocujące
@@ -689,6 +704,33 @@ object Assistant {
         }
         val note = if (found.map { it.group }.distinct().size > 1) "\nKilka grup – wybierz według twardości." else ""
         return Reply(groups + note, listOf(Link.ToMaterial(query)))
+    }
+
+    /** Gatunki pokazywane w odpowiedzi asystenta: te, po które tu najczęściej sięgamy. */
+    private val CARD_GRADES = mapOf("TaeguTec" to listOf("TT8125B", "TT9225", "TT9080"))
+
+    private fun card(message: String, knowledge: Knowledge): Reply? {
+        val card = knowledge.cards.findIn(message) ?: return null
+        val states = card.states.joinToString("\n") { state ->
+            val head = "• ${state.title}: ${state.hardness}"
+            val speeds = CARD_GRADES.mapNotNull { (maker, grades) ->
+                val group = state.groups[maker] ?: return@mapNotNull null
+                val turning = grades.firstNotNullOfOrNull { grade ->
+                    knowledge.speeds.rows.firstOrNull { it.maker == maker && it.group == group && it.grade == grade }
+                }?.let { "toczenie ${it.grade} vc ${it.text}" }
+                val parting = knowledge.grooving.speeds
+                    .firstOrNull { it.maker == maker && it.operation == GrooveOperation.PARTING }
+                    ?.materials?.firstOrNull { it.number.toString() == group }?.speeds?.get("TT9080")
+                    ?.let { "odcinanie TT9080 vc ${it.text(0)} m/min" }
+                listOfNotNull(turning, parting).takeIf { it.isNotEmpty() }?.joinToString("; ", "\n  $maker: ")
+            }.joinToString("")
+            "$head$speeds\n  ${state.note}"
+        }
+        val assigned = if (card.assigned.isEmpty()) "" else "\n${card.assigned}"
+        return Reply(
+            "${card.name}\n$states$assigned\nSkład, uwagi i źródła są w karcie.",
+            listOf(Link.ToMaterial(card.aliases.first())),
+        )
     }
 
     private fun thread(text: String, data: ThreadData): Reply? {

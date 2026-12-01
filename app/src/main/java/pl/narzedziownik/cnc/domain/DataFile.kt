@@ -2,7 +2,7 @@ package pl.narzedziownik.cnc.domain
 
 import org.json.JSONObject
 
-/** Zawartość jednego pliku danych: narzędzia, prędkości, materiały, łamacze wióra, wiertła, narzędzia Horn, części, rowki i odcinanie albo parametry wiercenia i gwintowania. */
+/** Zawartość jednego pliku danych: narzędzia, prędkości, materiały, łamacze wióra, wiertła, narzędzia Horn, części, rowki i odcinanie, karty materiałów albo parametry wiercenia i gwintowania. */
 class DataFile(
     val fileName: String,
     val catalog: Catalog = Catalog.EMPTY,
@@ -16,6 +16,7 @@ class DataFile(
     val drilling: DrillCutting = DrillCutting.EMPTY,
     val hss: HssData = HssData.EMPTY,
     val grooving: Grooving = Grooving.EMPTY,
+    val cards: MaterialCards = MaterialCards.EMPTY,
 ) {
     companion object {
         /** Rzuca wyjątek dla pustego albo obcego pliku. [fileName] to nazwa zapisu w aplikacji. */
@@ -41,6 +42,11 @@ class DataFile(
                 val grooving = Grooving.parse(root)
                 require(!grooving.isEmpty) { "Plik nie zawiera danych" }
                 return DataFile("rowki-${root.getString("maker").filter { it.isLetterOrDigit() }}.json", grooving = grooving)
+            }
+            if (MaterialCards.isCardFile(root)) {
+                val cards = MaterialCards.parse(root)
+                require(!cards.isEmpty) { "Plik nie zawiera danych" }
+                return DataFile("karty-materialow.json", cards = cards)
             }
             if (HssData.isHssFile(root)) {
                 val hss = HssData.parse(root)

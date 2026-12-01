@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -24,7 +25,7 @@ private const val PAGE_SIZE = 10
 fun MaterialsScreen(model: AppViewModel) {
     val materials = model.materials
     Page("Materiały", model::back) {
-        if (materials.isEmpty) {
+        if (materials.isEmpty && model.cards.isEmpty) {
             Text(
                 if (model.catalogLoading || model.syncing) "Wczytuję…"
                 else "Nie ma jeszcze listy materiałów. Pobierze się razem z danymi (Katalog → Automatyczne pobieranie).",
@@ -33,13 +34,25 @@ fun MaterialsScreen(model: AppViewModel) {
         }
         OutlinedTextField(
             model.materialQuery, { model.materialQuery = it }, Modifier.fillMaxWidth().testTag("material"),
-            label = { Text("Oznaczenie, np. 1.4301, C45, 316L") }, singleLine = true,
+            label = { Text("Oznaczenie, np. 35NCD16, 1.4301, C45") }, singleLine = true,
         )
         val found = remember(model.materialQuery, materials) { materials.search(model.materialQuery) }
         var limit by remember(model.materialQuery) { mutableStateOf(PAGE_SIZE) }
-        if (model.materialQuery.trim().length >= 2 && found.isEmpty()) {
+        val cards = remember(model.materialQuery, model.cards) { model.cards.search(model.materialQuery) }
+        cards.forEach { VerifiedCard(it, model) }
+        if (model.materialQuery.isBlank() && !model.cards.isEmpty) {
+            Section("Sprawdzone karty") {
+                model.cards.cards.forEach { card ->
+                    OutlinedButton({ model.materialQuery = card.aliases.first() }, Modifier.fillMaxWidth()) {
+                        Text(card.name, Modifier.fillMaxWidth())
+                    }
+                }
+            }
+        }
+        if (model.materialQuery.trim().length >= 2 && found.isEmpty() && cards.isEmpty()) {
             Warning("Nie ma tego oznaczenia na liście. Brak na liście nie oznacza, że materiał nie istnieje – grupę wybierz sam w kreatorze.")
         }
+        if (cards.isNotEmpty() && found.isNotEmpty()) Text("Ze spisu zamienników w katalogu:")
         if (found.map { it.group }.distinct().size > 1) {
             Warning("Wyniki należą do różnych grup. Wybierz według oznaczenia i twardości swojego materiału.")
         }

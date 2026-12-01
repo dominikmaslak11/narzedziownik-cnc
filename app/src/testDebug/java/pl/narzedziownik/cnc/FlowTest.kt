@@ -419,6 +419,36 @@ class FlowTest {
         ui.runOnUiThread { model.clearCatalog() }
     }
 
+    @Test fun materialCardWithPrivateData() {
+        val base = System.getenv("BAZA_KATALOG")?.let(::File)
+        org.junit.Assume.assumeTrue(base != null && File(base, "karty_materialow.json").isFile)
+        val model = ui.runOnUiThread { ViewModelProvider(ui.activity)[AppViewModel::class.java] }
+        ui.waitUntil(10_000) { shadowOf(Looper.getMainLooper()).idle(); !model.catalogLoading }
+        listOf("karty_materialow.json", "predkosci.json", "taegutec_rowki.json").forEach { name ->
+            ui.runOnUiThread { model.importCatalog { File(base, name).readText() } }
+            ui.waitUntil(20_000) { shadowOf(Looper.getMainLooper()).idle(); !model.catalogLoading }
+        }
+        ui.runOnUiThread {
+            model.question = "Dziś obrabiam materiał 35ncd16"
+            model.ask()
+        }
+        ui.waitForIdle()
+        shot("karta-asystent")
+        ui.runOnUiThread { model.follow(model.chat.last().second.links.first()) }
+        see("maks. 269 HB")
+        shot("karta-gora")
+        ui.onNodeWithText("Ulepszona 340–415 HB").performScrollTo().performClick()
+        ui.onNodeWithText("Odcinanie, TT9080").performScrollTo()
+        see("50–70 m/min")
+        shot("karta-predkosci")
+        ui.onNodeWithText("Wskazówki i źródła").performScrollTo()
+        shot("karta-zrodla")
+        ui.runOnUiThread { model.materialQuery = "C51000" }
+        ui.onNodeWithText("Wskazówki i źródła").performScrollTo()
+        shot("karta-braz")
+        ui.runOnUiThread { model.clearCatalog() }
+    }
+
     @Test fun hssScreenWithPrivateData() {
         val base = System.getenv("BAZA_KATALOG")?.let(::File)
         org.junit.Assume.assumeTrue(base != null && File(base, "hss_hartner.json").isFile)

@@ -64,6 +64,7 @@ import pl.narzedziownik.cnc.domain.KnownCode
 import pl.narzedziownik.cnc.scan.readPhoto
 import pl.narzedziownik.cnc.domain.Contour
 import pl.narzedziownik.cnc.domain.Material
+import pl.narzedziownik.cnc.domain.MaterialCards
 import pl.narzedziownik.cnc.domain.MaterialEntry
 import pl.narzedziownik.cnc.domain.Materials
 import pl.narzedziownik.cnc.domain.Stage
@@ -151,6 +152,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var speeds by mutableStateOf(Speeds.EMPTY)
         private set
     var materials by mutableStateOf(Materials.EMPTY)
+        private set
+    var cards by mutableStateOf(MaterialCards.EMPTY)
         private set
     var breakers by mutableStateOf(Breakers.EMPTY)
         private set
@@ -281,7 +284,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         settings.edit().putBoolean("ai_auto", on).apply()
     }
 
-    private fun knowledge() = Knowledge(drills, catalog, materials, horn, notes, parts, threading, hss, grooving)
+    private fun knowledge() = Knowledge(drills, catalog, materials, horn, notes, parts, threading, hss, grooving, cards, speeds)
 
     /** [fallback] to zwykła odpowiedź asystenta, pokazywana gdy AI nie pomoże. */
     fun askAi(asked: String, previous: String? = lastQuestion, fallback: Reply? = null) {
@@ -436,6 +439,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         drilling = files.fold(DrillCutting.EMPTY) { all, f -> all + f.drilling }
         hss = files.fold(HssData.EMPTY) { all, f -> all + f.hss }
         grooving = files.fold(Grooving.EMPTY) { all, f -> all + f.grooving }
+        cards = files.fold(MaterialCards.EMPTY) { all, f -> all + f.cards }
         onDataLoaded()
     }
 
@@ -550,6 +554,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         catalog = Catalog.EMPTY
         speeds = Speeds.EMPTY
         materials = Materials.EMPTY
+        cards = MaterialCards.EMPTY
         breakers = Breakers.EMPTY
         drills = Drills.EMPTY
         drillStack.clear()
