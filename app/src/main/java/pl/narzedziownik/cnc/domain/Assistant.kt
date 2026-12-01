@@ -42,6 +42,10 @@ sealed interface Link {
         override val label get() = "Części: $query"
     }
 
+    data class ToGroove(val tool: GrooveTool) : Link {
+        override val label get() = tool.code
+    }
+
     data class ToHss(val diameter: Double, val material: String?) : Link {
         override val label get() = "Wiertło HSS ⌀ ${diameter.pl()}"
     }
@@ -76,6 +80,7 @@ data class Knowledge(
     val parts: Parts = Parts.EMPTY,
     val threading: ThreadData = ThreadData.EMPTY,
     val hss: HssData = HssData.EMPTY,
+    val grooving: Grooving = Grooving.EMPTY,
 )
 
 /**
@@ -91,6 +96,7 @@ object Assistant {
         "• materiał 1.4301\n" +
         "• gwint M20\n" +
         "• wiertło HSS fi 10 mosiądz – obroty i posuw\n" +
+        "• TDC 2 nierdzewna – płytka do odcinania, parametry i oprawki\n" +
         "• śrubka do MCLNR 2525M12 albo „do czego pasuje 3008-M2.5x6”\n" +
         "• obroty vc 180 fi 50\n" +
         "• CNMG 120408\n" +
@@ -108,6 +114,7 @@ object Assistant {
         memory(message, text, knowledge.notes, topic)?.let { return it }
         val reply = parts(text, knowledge, topic)
             ?: hss(text, knowledge.hss)
+            ?: grooving(text, knowledge.grooving)
             ?: speed(text, topic)
             ?: hornCode(message, knowledge.horn)
             ?: hornTask(text, knowledge.horn, topic)
@@ -226,6 +233,84 @@ object Assistant {
             "${variant.name}, ⌀ ${diameter.pl()}, otwór do 5×D:\n" + lines.joinToString("\n"),
             listOf(Link.ToHss(diameter, shown.first().name.takeIf { wanted != null && !coated })),
         )
+    }
+
+    // ------------------------------------------------------------ odcinanie i rowki (T-Clamp)
+
+    /** Oznaczenie rodziny T-Clamp i ewentualny rozmiar, np. „tdc 2”, „tter/l 2020-2”. */
+    private val GROOVE_CODE = Regex(
+        """\b(sfc|sfj|sfgb|sfer|sftb|td[a-z]{1,3}|ts[acgj]|tg[a-z]{1,4}|tt(?:er|ir|fr|fpr|fir|ser|sir)|tc(?:er|fr|aer))""" +
+            """(?:/l)?(?:-tb)?(?![a-z])(?:\s*[- ]?\s*(\d[\d.]*(?:[a-z]*-[\w.]+)*[a-z]*(?:/[a-z]+)?))?""",
+    )
+
+    /** Słowo z pytania -> numery materiałów w tabelach prędkości. */
+    private val GROOVE_WORDS = listOf(
+        "kwasowk" to listOf(14), "austenit" to listOf(14), "nierdzew" to listOf(14, 12), "inox" to listOf(14, 12),
+        "zeliw" to listOf(15, 17), "tytan" to listOf(37, 36), "inconel" to listOf(33, 34), "c45" to listOf(2, 3),
+        "alumin" to listOf(21, 22), "mosiadz" to listOf(27), "42crmo4" to listOf(6, 7), "stal" to listOf(1, 2, 6),
+    )
+
+    private fun grooving(asked: String, data: Grooving): Reply? {
+        if (data.isEmpty) return null
+        // Gatunek bywa pisany z odstępem: „TT 9080”.
+        val text = asked.replace(Regex("""\btt\s+(?=\d{4}\b)"""), "tt")
+        val match = GROOVE_CODE.find(text) ?: return null
+        val family = match.groupValues[1].uppercase()
+        val size = match.groupValues[2].uppercase()
+        // Rodziny oprawek mają w katalogu dopisek „/L” albo „-TB”, więc porównujemy sam początek.
+        val holders = data.holders.filter { holder ->
+            holder.family.substringBefore('/').substringBefore('-') == family &&
+                (size.isEmpty() || Grooving.normalize(size) in Grooving.normalize(holder.code.substringAfter(' ')))
+        }
+        val inserts = data.inserts.filter { it.family == family }.let { all ->
+            if (size.isEmpty()) all else data.search(all, family + size)
+        }
+        val insert = inserts.firstOrNull { Grooving.normalize(it.code) == Grooving.normalize(family + size) }
+            ?: inserts.singleOrNull()
+        if (insert != null) return grooveInsert(text, data, insert)
+        val found: List<GrooveTool> = inserts.ifEmpty { holders }
+        if (found.isEmpty()) return null
+        val what = if (inserts.isEmpty()) "listwy i oprawki" else "płytki"
+        return Reply(
+            "TaeguTec $family – $what: ${found.size}. Wybierz albo dopisz rozmiar.",
+            found.take(LIMIT).map { Link.ToGroove(it) },
+        )
+    }
+
+    private fun grooveInsert(text: String, data: Grooving, insert: GrooveInsert): Reply {
+        val asked = when {
+            Regex("""czolow|wewnetrz|w otworze""").containsMatchIn(text) -> GrooveOperation.FACE
+            "rowek" in text || "rowk" in text || "toczen" in text -> GrooveOperation.GROOVING
+            "odcin" in text || "odciec" in text -> GrooveOperation.PARTING
+            else -> null
+        }
+        val lines = mutableListOf("${insert.code} (TaeguTec), gniazdo ${insert.seat}.")
+        insert.feed?.let { lines += "Posuw ${it.text()} mm/obr." }
+        insert.turnFeed?.let { lines += "Toczenie: posuw ${it.text()} mm/obr." }
+        val named = Regex("""\b(tt\d{4}|ct3000|k10|kp300|tb2015)\b""").find(text)?.value?.uppercase()
+        if (named != null && named !in insert.grades) {
+            lines += "Katalog nie wymienia tej płytki w gatunku $named (są: ${insert.grades.joinToString(", ")})."
+        }
+        if (asked != null && asked !in insert.operations) {
+            lines += "Katalog nie przewiduje tej płytki do: ${asked.title.lowercase()}."
+        }
+        val operation = asked?.takeIf { it in insert.operations } ?: insert.operations.firstOrNull()
+        val table = operation?.let { data.speedsFor(insert, it) }
+        // Przy nieznanym gatunku z pytania nie podstawiamy po cichu innego.
+        val grade = if (named != null) named.takeIf { it in insert.grades }
+        else "TT9080".takeIf { it in insert.grades } ?: insert.grades.firstOrNull()
+        if (table != null && grade != null) {
+            val wanted = GROOVE_WORDS.firstOrNull { it.first in text }?.second ?: listOf(2, 6, 14)
+            val rows = wanted.mapNotNull { n -> table.materials.firstOrNull { it.number == n && grade in it.speeds } }
+            if (rows.isEmpty()) {
+                lines += "Katalog nie podaje prędkości dla $grade w tym materiale (${table.operation.title.lowercase()})."
+            } else {
+                lines += "${table.operation.title}, $grade:"
+                rows.forEach { lines += "• ${it.name}: vc ${it.speeds.getValue(grade).text(0)} m/min" }
+            }
+        }
+        lines += "Pasujące listwy i oprawki: ${data.holdersFor(insert).size} – pełna lista na ekranie płytki."
+        return Reply(lines.joinToString("\n"), listOf(Link.ToGroove(insert)))
     }
 
     // ------------------------------------------------------------ części mocujące

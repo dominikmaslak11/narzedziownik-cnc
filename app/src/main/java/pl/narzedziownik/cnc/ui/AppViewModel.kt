@@ -37,6 +37,9 @@ import pl.narzedziownik.cnc.domain.HornTask
 import pl.narzedziownik.cnc.domain.HornTool
 import pl.narzedziownik.cnc.domain.Parts
 import pl.narzedziownik.cnc.domain.pl
+import pl.narzedziownik.cnc.domain.GrooveOperation
+import pl.narzedziownik.cnc.domain.GrooveTool
+import pl.narzedziownik.cnc.domain.Grooving
 import pl.narzedziownik.cnc.domain.HssData
 import pl.narzedziownik.cnc.domain.ThreadData
 import pl.narzedziownik.cnc.domain.DrillCutting
@@ -67,7 +70,7 @@ import pl.narzedziownik.cnc.domain.Stage
 import pl.narzedziownik.cnc.domain.ThreadSpec
 import pl.narzedziownik.cnc.domain.ThreadStandard
 
-enum class Screen { HOME, WIZARD, TURNING, THREAD, DECODER, SHAPES, CALCULATORS, SCANNER, CODES, CATALOG, ITEM, MATERIALS, DRILLS, DRILL, ASSISTANT, HORN, HORN_TOOL, NOTES, PARTS, HSS }
+enum class Screen { HOME, WIZARD, TURNING, THREAD, DECODER, SHAPES, CALCULATORS, SCANNER, CODES, CATALOG, ITEM, MATERIALS, DRILLS, DRILL, ASSISTANT, HORN, HORN_TOOL, NOTES, PARTS, HSS, GROOVING, GROOVING_TOOL, SETTINGS }
 
 /** Odpowiedzi kreatora toczenia. [step] to numer bieżącego pytania. */
 class TurningForm {
@@ -185,6 +188,21 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var hssDiameter by mutableStateOf("")
     var hssVariant by mutableStateOf(0)
     var hssMaterial by mutableStateOf("")
+    var grooving by mutableStateOf(Grooving.EMPTY)
+        private set
+    var grooveQuery by mutableStateOf("")
+    var grooveOperation by mutableStateOf(GrooveOperation.PARTING)
+    var grooveGrade by mutableStateOf("")
+    var grooveMaterial by mutableStateOf(0)
+    var grooveDiameter by mutableStateOf("")
+    private val grooveStack = mutableStateListOf<GrooveTool>()
+    val grooveTool get() = grooveStack.lastOrNull()
+
+    fun openGroove(tool: GrooveTool) {
+        grooveStack.add(tool)
+        stack.add(Screen.GROOVING_TOOL)
+    }
+
     /** Ostatnio wybrana grupa materiału na ekranie wiertła. */
     var drillGroup by mutableStateOf(Material.P)
 
@@ -263,7 +281,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         settings.edit().putBoolean("ai_auto", on).apply()
     }
 
-    private fun knowledge() = Knowledge(drills, catalog, materials, horn, notes, parts, threading, hss)
+    private fun knowledge() = Knowledge(drills, catalog, materials, horn, notes, parts, threading, hss, grooving)
 
     /** [fallback] to zwykła odpowiedź asystenta, pokazywana gdy AI nie pomoże. */
     fun askAi(asked: String, previous: String? = lastQuestion, fallback: Reply? = null) {
@@ -361,6 +379,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 open(Screen.HSS)
             }
             is Link.ToDrill -> openDrill(link.drill)
+            is Link.ToGroove -> openGroove(link.tool)
             is Link.ToHorn -> openHorn(link.tool)
             is Link.ToItem -> openItem(link.item)
             is Link.ToDecoder -> decode(link.code)
@@ -416,6 +435,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         threading = files.fold(ThreadData.EMPTY) { all, f -> all + f.threading }
         drilling = files.fold(DrillCutting.EMPTY) { all, f -> all + f.drilling }
         hss = files.fold(HssData.EMPTY) { all, f -> all + f.hss }
+        grooving = files.fold(Grooving.EMPTY) { all, f -> all + f.grooving }
         onDataLoaded()
     }
 
@@ -539,6 +559,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         threading = ThreadData.EMPTY
         drilling = DrillCutting.EMPTY
         hss = HssData.EMPTY
+        grooving = Grooving.EMPTY
+        grooveStack.clear()
         items.clear()
     }
 
@@ -583,6 +605,41 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         )
     }
 
+    var homeLayout by mutableStateOf(
+        HomeLayout.entries.firstOrNull { it.name == settings.getString("uklad", null) } ?: HomeLayout.TILES,
+    )
+        private set
+    /** Wybrana zakładka dolnego paska i rozwinięte grupy; apka pamięta je po ponownym uruchomieniu. */
+    private var tab by mutableStateOf(settings.getInt("zakladka", 0))
+    var homeTab: Int
+        get() = tab
+        set(value) {
+            tab = value
+            settings.edit().putInt("zakladka", value).apply()
+        }
+    var openGroups by mutableStateOf(settings.getStringSet("grupy", null).orEmpty().toSet())
+        private set
+
+    fun switchLayout(layout: HomeLayout) {
+        homeLayout = layout
+        settings.edit().putString("uklad", layout.name).apply()
+    }
+
+    fun toggleGroup(title: String) {
+        openGroups = if (title in openGroups) openGroups - title else openGroups + title
+        settings.edit().putStringSet("grupy", openGroups).apply()
+    }
+
+    /** Wybór z menu zaczyna od nowa, żeby „Wstecz” prowadziło prosto na ekran główny. */
+    fun openFromMenu(screen: Screen) {
+        stack.removeRange(1, stack.size)
+        items.clear()
+        drillStack.clear()
+        hornStack.clear()
+        grooveStack.clear()
+        if (screen != Screen.HOME) open(screen)
+    }
+
     private val stack = mutableStateListOf(Screen.HOME)
     val screen get() = stack.last()
     val canGoBack get() = stack.size > 1
@@ -617,6 +674,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 Screen.ITEM -> items.removeLastOrNull()
                 Screen.DRILL -> drillStack.removeLastOrNull()
                 Screen.HORN_TOOL -> hornStack.removeLastOrNull()
+                Screen.GROOVING_TOOL -> grooveStack.removeLastOrNull()
                 else -> Unit
             }
         }

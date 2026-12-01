@@ -30,6 +30,24 @@ class ParamsTest {
         assertTrue("Przejścia" !in Assistant.answer("gwint M10 wewnętrzny", knowledge).text)
     }
 
+    @Test fun privateTopCapDrillsHaveInsertsAndParameters() {
+        val base = System.getenv("BAZA_KATALOG")?.let(::File)
+        assumeTrue(base != null && File(base, "tcap_parametry.json").isFile)
+        fun read(name: String) = DataFile.parse(File(base, name).readText())
+        val drills = read("tcap_taegutec.json").drills
+        val cutting = read("tcap_parametry.json").drilling
+        val body = drills.items.first { it.code == "TCAP 25R-2.25DN-GV" }
+        val inserts = drills.matching(body).map { it.code }
+        assertTrue(inserts.toString(), "XCMT 130404 TC" in inserts && inserts.all { " 13" in it })
+        val row = cutting.adviceFor(body)!!.rows.first { it.first.number == 1 }
+        assertEquals(Range(120.0, 260.0), row.first.vc)
+        assertEquals(Range(0.05, 0.06), row.second.single().feed)
+        assertEquals(32, drills.items.count { it.kind == DrillKind.INSERT_BODY && cutting.adviceFor(it) != null })
+        // Dla ⌀22 katalog nie ma ani płytki, ani parametrów.
+        val unknown = drills.items.first { it.code == "TCAP 22" }
+        assertTrue(drills.matching(unknown).isEmpty() && cutting.adviceFor(unknown) == null)
+    }
+
     @Test fun privateHeadAndInsertTables() {
         val base = System.getenv("BAZA_KATALOG")?.let(::File)
         assumeTrue(base != null && File(base, "wiercenie_narzedzia.json").isFile)

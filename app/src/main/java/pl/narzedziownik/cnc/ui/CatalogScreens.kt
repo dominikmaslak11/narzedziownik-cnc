@@ -63,7 +63,7 @@ fun CatalogScreen(model: AppViewModel) {
                 style = MaterialTheme.typography.bodySmall,
             )
         } else if (!model.catalogLoading && model.speeds.isEmpty && model.materials.isEmpty && model.breakers.isEmpty && model.drills.isEmpty && model.horn.isEmpty && model.parts.isEmpty &&
-            model.threading.isEmpty && model.drilling.isEmpty && model.hss.isEmpty
+            model.threading.isEmpty && model.drilling.isEmpty && model.hss.isEmpty && model.grooving.isEmpty
         ) {
             Text("Nie ma jeszcze danych. Ustaw automatyczne pobieranie albo wczytaj plik .json z komputera.")
         }
@@ -91,6 +91,12 @@ fun CatalogScreen(model: AppViewModel) {
         if (!model.hss.isEmpty) {
             Text("Parametry wierteł HSS są wczytane.", style = MaterialTheme.typography.bodySmall)
         }
+        if (!model.grooving.isEmpty) {
+            Text(
+                "Odcinanie i rowki TaeguTec: ${model.grooving.inserts.size} płytek, ${model.grooving.holders.size} oprawek.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
         if (!model.parts.isEmpty) {
             Text("Części mocujące dla narzędzi: ${model.parts.entries.size}.", style = MaterialTheme.typography.bodySmall)
         }
@@ -105,7 +111,7 @@ fun CatalogScreen(model: AppViewModel) {
             enabled = !model.catalogLoading,
         ) { Text("Wczytaj plik danych") }
         if (!catalog.isEmpty || !model.speeds.isEmpty || !model.materials.isEmpty || !model.breakers.isEmpty || !model.drills.isEmpty || !model.horn.isEmpty || !model.parts.isEmpty ||
-            !model.threading.isEmpty || !model.drilling.isEmpty || !model.hss.isEmpty
+            !model.threading.isEmpty || !model.drilling.isEmpty || !model.hss.isEmpty || !model.grooving.isEmpty
         ) {
             var confirm by remember { mutableStateOf(false) }
             TextButton({ if (confirm) { model.clearCatalog(); confirm = false } else confirm = true }) {

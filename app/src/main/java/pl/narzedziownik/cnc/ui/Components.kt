@@ -21,23 +21,42 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 
+/** Otwiera menu boczne; null, gdy wybrany układ go nie używa. */
+val LocalMenu = staticCompositionLocalOf<(() -> Unit)?> { null }
+
 /** Ekran z tytułem, przyciskiem „Wstecz” i przewijaną treścią. */
 @Composable
-fun Page(title: String, onBack: (() -> Unit)?, scrollKey: Any = title, content: @Composable ColumnScope.() -> Unit) {
+fun Page(
+    title: String,
+    onBack: (() -> Unit)?,
+    scrollKey: Any = title,
+    bottomBar: (@Composable () -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val menu = LocalMenu.current
     Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (menu != null) {
+                IconButton(menu, Modifier.semantics { contentDescription = "Menu" }) {
+                    Text("☰", style = MaterialTheme.typography.titleLarge)
+                }
+            }
             if (onBack != null) TextButton(onBack) { Text("‹ Wstecz") }
             Spacer(Modifier.weight(1f))
             ThemeButton()
@@ -45,13 +64,14 @@ fun Page(title: String, onBack: (() -> Unit)?, scrollKey: Any = title, content: 
         // Nowa zawartość (np. kolejne pytanie) zaczyna się od góry.
         key(scrollKey) {
             Column(
-                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text(title, style = MaterialTheme.typography.headlineSmall)
                 content()
             }
         }
+        bottomBar?.invoke()
     }
 }
 

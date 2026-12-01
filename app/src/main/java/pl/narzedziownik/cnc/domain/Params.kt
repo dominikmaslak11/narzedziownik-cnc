@@ -130,7 +130,7 @@ class DrillCutting(val tables: List<DrillTable>) {
 
     private fun choices(material: DrillMaterial, drill: Drill): List<FeedChoice> {
         if (drill.kind == DrillKind.INSERT_BODY) {
-            val size = INSERT_SIZE.find(drill.code)?.groupValues?.get(1) ?: return emptyList()
+            val size = INSERT_SIZE.find(drill.code)?.groupValues?.drop(1)?.firstOrNull { it.isNotEmpty() } ?: return emptyList()
             return material.insertFeeds.filter { size in it.sizes }.map { FeedChoice(it.chipformer, it.feed, it.feed.at(0.5)) }
         }
         val diameter = drill.diameter ?: return emptyList()
@@ -144,8 +144,8 @@ class DrillCutting(val tables: List<DrillTable>) {
     companion object {
         val EMPTY = DrillCutting(emptyList())
 
-        /** Rozmiar płytki w oznaczeniu wiertła DR, np. DR120-024-16-04-2D-N -> 04. */
-        private val INSERT_SIZE = Regex("""^DR\d{3}-\d{3}-\d{2}-(\d{2})-""")
+        /** Rozmiar w oznaczeniu: płytki wiertła DR (DR120-024-16-04-2D-N -> 04) albo średnica T-Cap (TCAP 25R… -> 25). */
+        private val INSERT_SIZE = Regex("""^(?:DR\d{3}-\d{3}-\d{2}-(\d{2})-|TCAP (\d\d))""")
 
         fun isDrillingFile(root: JSONObject) = root.optString("kind").let { it == "drilling" || it == "drilling-tools" }
 

@@ -22,6 +22,8 @@ import android.os.Looper
 import org.robolectric.Shadows.shadowOf
 import pl.narzedziownik.cnc.scan.ScannedCode
 import pl.narzedziownik.cnc.ui.AppViewModel
+import pl.narzedziownik.cnc.ui.HomeLayout
+import pl.narzedziownik.cnc.ui.Screen
 import pl.narzedziownik.cnc.ui.ScanState
 import pl.narzedziownik.cnc.ui.ThemeMode
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -357,6 +359,63 @@ class FlowTest {
         see("Przejścia wg katalogu: 10")
         ui.onNodeWithText("Przejścia wg katalogu", substring = true).performScrollTo()
         shot("param-gwint")
+        ui.runOnUiThread { model.clearCatalog() }
+    }
+
+    @Test fun homeLayoutsCanBeSwitched() {
+        val model = ui.runOnUiThread { ViewModelProvider(ui.activity)[AppViewModel::class.java] }
+        shot("uklad-kafle")
+        tap("Ustawienia: układ i wygląd")
+        shot("uklad-ustawienia")
+        tap("Rozwijane grupy")
+        back()
+        see("Wiercenie")
+        ui.onNodeWithText("Wiertła HSS").assertDoesNotExist()
+        tap("Wiercenie")
+        see("Wiertła HSS")
+        shot("uklad-grupy")
+        ui.runOnUiThread { model.switchLayout(HomeLayout.LIST) }
+        see("Pudełka i części")
+        shot("uklad-lista")
+        ui.runOnUiThread { model.switchLayout(HomeLayout.TABS) }
+        ui.onNodeWithContentDescription("Zakładka Wiercenie").performClick()
+        see("Wiertła HSS")
+        shot("uklad-zakladki")
+        ui.runOnUiThread { model.switchLayout(HomeLayout.MENU) }
+        ui.onNodeWithContentDescription("Menu").performClick()
+        ui.waitForIdle()
+        shot("uklad-menu")
+        ui.onNodeWithText("Kalkulatory").performScrollTo().performClick()
+        ui.waitForIdle()
+        assertEquals(Screen.CALCULATORS, model.screen)
+        // Menu działa też z innych ekranów, a „Wstecz” prowadzi potem prosto na główny.
+        ui.onNodeWithContentDescription("Menu").performClick()
+        ui.waitForIdle()
+        ui.onAllNodesWithText("Materiały").onFirst().performScrollTo().performClick()
+        ui.waitForIdle()
+        assertEquals(Screen.MATERIALS, model.screen)
+        back()
+        assertEquals(Screen.HOME, model.screen)
+        ui.runOnUiThread { model.switchLayout(HomeLayout.TILES) }
+    }
+
+    @Test fun groovingScreensWithPrivateData() {
+        val base = System.getenv("BAZA_KATALOG")?.let(::File)
+        org.junit.Assume.assumeTrue(base != null && File(base, "taegutec_rowki.json").isFile)
+        val model = ui.runOnUiThread { ViewModelProvider(ui.activity)[AppViewModel::class.java] }
+        ui.waitUntil(10_000) { shadowOf(Looper.getMainLooper()).idle(); !model.catalogLoading }
+        ui.runOnUiThread { model.importCatalog { File(base, "taegutec_rowki.json").readText() } }
+        ui.waitUntil(20_000) { shadowOf(Looper.getMainLooper()).idle(); !model.catalogLoading }
+        tap("Odcinanie i rowki")
+        ui.onNodeWithTag("szukaj-rowki").performTextInput("TDC 2")
+        shot("rowki-szukaj")
+        ui.runOnUiThread { model.openGroove(model.grooving.inserts.first { it.code == "TDC 2" }) }
+        see("Parametry wg katalogu")
+        ui.runOnUiThread { model.grooveDiameter = "40" }
+        ui.onNodeWithText("Na start", substring = true).performScrollTo()
+        shot("rowki-plytka")
+        back()
+        shot("rowki-lista")
         ui.runOnUiThread { model.clearCatalog() }
     }
 
