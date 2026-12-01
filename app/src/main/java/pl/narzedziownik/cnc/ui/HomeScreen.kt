@@ -7,9 +7,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Card
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -19,24 +21,30 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import pl.narzedziownik.cnc.BuildConfig
-import pl.narzedziownik.cnc.domain.Shape
 
 /** Jak pokazywać funkcje na ekranie głównym; wybór w ustawieniach. */
 enum class HomeLayout(val title: String, val description: String) {
+    GROUPS("Rozwijane grupy", "Najpierw grupy, po dotknięciu rozwijają się funkcje"),
     TILES("Kafle", "Duże kafle w dwóch kolumnach"),
     LIST("Lista", "Wszystko w jednej liście pod nagłówkami"),
-    GROUPS("Rozwijane grupy", "Najpierw grupy, po dotknięciu rozwijają się funkcje"),
     MENU("Menu boczne ☰", "Przycisk ☰ na każdym ekranie otwiera spis funkcji"),
     TABS("Zakładki na dole", "Grupy na dolnym pasku, pod kciukiem"),
+    ;
+
+    companion object {
+        /** Zapisany wybór; bez niego rozwijane grupy. */
+        fun saved(name: String?) = entries.firstOrNull { it.name == name } ?: GROUPS
+    }
 }
 
 data class HomeEntry(val screen: Screen, val title: String, val description: String)
 
-data class HomeGroup(val title: String, val short: String, val sign: String, val entries: List<HomeEntry>)
+data class HomeGroup(val title: String, val short: String, val icon: ImageVector, val entries: List<HomeEntry>)
 
 private val ASSISTANT = HomeEntry(Screen.ASSISTANT, "Asystent", "Napisz, czego szukasz")
 private val WIZARD = HomeEntry(Screen.WIZARD, "Kreator narzędzia", "Toczenie i gwinty, krok po kroku")
@@ -60,11 +68,11 @@ private val TILE_ORDER = listOf(DRILLS, GROOVING, HORN, HSS, PARTS, MATERIALS, C
 val HOME_ASSISTANT = ASSISTANT
 
 val HOME_GROUPS = listOf(
-    HomeGroup("Toczenie i dobór", "Toczenie", "⌀", listOf(WIZARD, CATALOG, DECODER, SHAPES)),
-    HomeGroup("Wiercenie", "Wiertła", "↓", listOf(DRILLS, HSS)),
-    HomeGroup("Rowki", "Rowki", "‖", listOf(GROOVING, HORN)),
-    HomeGroup("Materiały i obliczenia", "Obliczenia", "∑", listOf(MATERIALS, CALCULATORS)),
-    HomeGroup("Pudełka i części", "Pudełka", "▣", listOf(SCANNER, CODES, PARTS)),
+    HomeGroup("Toczenie i dobór", "Toczenie", AppIcons.turning, listOf(WIZARD, CATALOG, DECODER, SHAPES)),
+    HomeGroup("Wiercenie", "Wiertła", AppIcons.drilling, listOf(DRILLS, HSS)),
+    HomeGroup("Rowki", "Rowki", AppIcons.grooves, listOf(GROOVING, HORN)),
+    HomeGroup("Materiały i obliczenia", "Obliczenia", AppIcons.measuring, listOf(MATERIALS, CALCULATORS)),
+    HomeGroup("Pudełka i części", "Pudełka", AppIcons.boxes, listOf(SCANNER, CODES, PARTS)),
 )
 
 @Composable
@@ -78,7 +86,7 @@ fun HomeScreen(model: AppViewModel, warning: String?, onRetry: () -> Unit) {
                     NavigationBarItem(
                         selected = i == tab,
                         onClick = { model.homeTab = i },
-                        icon = { Text(group.sign, style = MaterialTheme.typography.titleLarge) },
+                        icon = { Icon(group.icon, null, Modifier.size(26.dp)) },
                         label = { Text(group.short, maxLines = 1) },
                         modifier = Modifier.semantics { contentDescription = "Zakładka ${group.title}" },
                     )
@@ -106,19 +114,13 @@ fun HomeScreen(model: AppViewModel, warning: String?, onRetry: () -> Unit) {
             }
         }
         OutlinedButton({ model.open(Screen.SETTINGS) }, Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
+            Icon(AppIcons.settings, null, Modifier.padding(end = 12.dp).size(24.dp))
             Text("Ustawienia: układ i wygląd")
         }
     }
 }
 
-private fun HomeEntry.choice() = Choice(
-    screen, title, description,
-    picture = if (screen == Screen.SHAPES) {
-        { ShapeDrawing(Shape.W, Modifier.width(64.dp)) }
-    } else {
-        null
-    },
-)
+private fun HomeEntry.choice() = Choice(screen, title, description, icon = AppIcons.of(screen))
 
 @Composable
 private fun AssistantTile(onOpen: (Screen) -> Unit) = Tiles(listOf(ASSISTANT.choice()), columns = 1, onSelect = onOpen)
@@ -140,6 +142,8 @@ private fun EntryRow(entry: HomeEntry, onOpen: (Screen) -> Unit) {
         Modifier.fillMaxWidth().clickable { onOpen(entry.screen) }.heightIn(min = 60.dp).padding(horizontal = 4.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        Icon(AppIcons.of(entry.screen), null, Modifier.size(28.dp), tint = MaterialTheme.colorScheme.primary)
+        Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text(entry.title, style = MaterialTheme.typography.titleMedium)
             Text(entry.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -150,15 +154,22 @@ private fun EntryRow(entry: HomeEntry, onOpen: (Screen) -> Unit) {
     HorizontalDivider()
 }
 
+/** Nagłówek grupy w liście i w menu bocznym. */
+@Composable
+fun GroupLabel(group: HomeGroup, modifier: Modifier = Modifier) {
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        Icon(group.icon, null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
+        Spacer(Modifier.width(8.dp))
+        Text(group.title, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+    }
+}
+
 @Composable
 private fun ListHome(onOpen: (Screen) -> Unit) {
     Column {
         EntryRow(ASSISTANT, onOpen)
         HOME_GROUPS.forEach { group ->
-            Text(
-                group.title, Modifier.padding(top = 20.dp, bottom = 4.dp),
-                style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
-            )
+            GroupLabel(group, Modifier.padding(top = 20.dp, bottom = 4.dp))
             group.entries.forEach { EntryRow(it, onOpen) }
         }
     }
@@ -174,6 +185,8 @@ private fun GroupsHome(model: AppViewModel) {
                 Modifier.fillMaxWidth().clickable { model.toggleGroup(group.title) }.heightIn(min = 64.dp).padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                Icon(group.icon, null, Modifier.size(36.dp), tint = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.width(16.dp))
                 Text(group.title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                 Text(if (open) "▲" else "▼", color = MaterialTheme.colorScheme.primary)
             }

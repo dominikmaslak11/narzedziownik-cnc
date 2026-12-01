@@ -610,10 +610,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         )
     }
 
-    var homeLayout by mutableStateOf(
-        HomeLayout.entries.firstOrNull { it.name == settings.getString("uklad", null) } ?: HomeLayout.TILES,
-    )
+    var homeLayout by mutableStateOf(savedLayout())
         private set
+
+    private fun savedLayout(): HomeLayout {
+        // Od 0.21.0 domyślne są rozwijane grupy: raz porzucamy wybór z czasu próbowania układów.
+        if (!settings.getBoolean("uklad_grupy_domyslne", false)) {
+            settings.edit().remove("uklad").putBoolean("uklad_grupy_domyslne", true).apply()
+        }
+        return HomeLayout.saved(settings.getString("uklad", null))
+    }
+
     /** Wybrana zakładka dolnego paska i rozwinięte grupy; apka pamięta je po ponownym uruchomieniu. */
     private var tab by mutableStateOf(settings.getInt("zakladka", 0))
     var homeTab: Int

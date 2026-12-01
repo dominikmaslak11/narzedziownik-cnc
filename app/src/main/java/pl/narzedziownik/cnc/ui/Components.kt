@@ -1,5 +1,9 @@
 package pl.narzedziownik.cnc.ui
 
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.Icon
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -81,6 +85,7 @@ data class Choice<T>(
     val description: String = "",
     val color: Color? = null,
     val picture: (@Composable () -> Unit)? = null,
+    val icon: ImageVector? = null,
 )
 
 /** Duże kafle do wyboru jednym dotknięciem. */
@@ -101,11 +106,26 @@ fun <T> Tiles(choices: List<Choice<T>>, columns: Int = 2, selected: T? = null, o
                     colors = colors,
                     border = cardBorder(),
                 ) {
-                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        choice.picture?.invoke()
+                    val texts: @Composable ColumnScope.() -> Unit = {
                         Text(choice.title, style = MaterialTheme.typography.titleMedium)
                         if (choice.description.isNotEmpty()) {
                             Text(choice.description, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                    // Na kolorowych kaflach ikona ma kolor tekstu, na zwykłych – kolor przewodni.
+                    val tint = if (choice.color != null || choice.value == selected) LocalContentColor.current
+                    else MaterialTheme.colorScheme.primary
+                    if (columns == 1 && choice.icon != null) {
+                        // Szeroki kafel: ikona obok tekstu, żeby nie zabierał wysokości.
+                        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(choice.icon, null, Modifier.padding(end = 16.dp).size(36.dp), tint = tint)
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp), content = texts)
+                        }
+                    } else {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            choice.icon?.let { Icon(it, null, Modifier.size(36.dp), tint = tint) }
+                            choice.picture?.invoke()
+                            texts()
                         }
                     }
                 }

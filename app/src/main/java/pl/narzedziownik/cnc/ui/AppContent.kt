@@ -2,10 +2,12 @@ package pl.narzedziownik.cnc.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
@@ -52,15 +54,13 @@ private fun DrawerList(model: AppViewModel, onOpen: (Screen) -> Unit) {
     Column(Modifier.verticalScroll(rememberScrollState()).padding(12.dp)) {
         @Composable
         fun item(screen: Screen, title: String) = NavigationDrawerItem(
+            icon = { Icon(AppIcons.of(screen), null, Modifier.size(24.dp)) },
             label = { Text(title) }, selected = model.screen == screen, onClick = { onOpen(screen) },
         )
         item(Screen.HOME, "Ekran główny")
         item(HOME_ASSISTANT.screen, HOME_ASSISTANT.title)
         HOME_GROUPS.forEach { group ->
-            Text(
-                group.title, Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp),
-                style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
-            )
+            GroupLabel(group, Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp))
             group.entries.forEach { item(it.screen, it.title) }
         }
         item(Screen.SETTINGS, "Ustawienia")

@@ -37,6 +37,17 @@ import org.junit.runner.RunWith
 class FlowTest {
     @get:Rule val ui = createAndroidComposeRule<MainActivity>()
 
+    /** Scenariusze chodzą po kaflach, więc ustawiają je niezależnie od domyślnego układu. */
+    @org.junit.Before fun startOnTiles() {
+        ui.runOnUiThread { ViewModelProvider(ui.activity)[AppViewModel::class.java].switchLayout(HomeLayout.TILES) }
+        ui.waitForIdle()
+    }
+
+    @Test fun groupsAreTheDefaultLayout() {
+        assertEquals(HomeLayout.GROUPS, HomeLayout.saved(null))
+        assertEquals(HomeLayout.TABS, HomeLayout.saved("TABS"))
+    }
+
     private fun tap(text: String) = ui.onNodeWithText(text, substring = true).performScrollTo().performClick()
     private fun see(text: String) {
         ui.onAllNodesWithText(text, substring = true).onFirst().assertExists()
@@ -371,6 +382,7 @@ class FlowTest {
         back()
         see("Wiercenie")
         ui.onNodeWithText("Wiertła HSS").assertDoesNotExist()
+        shot("uklad-grupy-zwiniete")
         tap("Wiercenie")
         see("Wiertła HSS")
         shot("uklad-grupy")
