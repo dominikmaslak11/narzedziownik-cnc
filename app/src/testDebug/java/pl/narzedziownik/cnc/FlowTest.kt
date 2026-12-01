@@ -337,6 +337,13 @@ class FlowTest {
         ui.onNodeWithText("Posuw na start", substring = true).performScrollTo()
         shot("param-wiertlo")
         back()
+        ui.runOnUiThread { model.importCatalog { File(base, "wiercenie_narzedzia.json").readText() } }
+        ui.waitUntil(20_000) { shadowOf(Looper.getMainLooper()).idle(); !model.catalogLoading }
+        ui.runOnUiThread { model.openDrill(model.drills.items.first { it.code.startsWith("DR120-024") }) }
+        ui.onNodeWithText("Posuw na start", substring = true).performScrollTo()
+        see("Łamacz wióra płytki:")
+        shot("param-dr")
+        back()
         tap("Kreator narzędzia")
         ui.runOnUiThread {
             model.open(pl.narzedziownik.cnc.ui.Screen.THREAD)

@@ -30,6 +30,35 @@ class ParamsTest {
         assertTrue("Przejścia" !in Assistant.answer("gwint M10 wewnętrzny", knowledge).text)
     }
 
+    @Test fun privateHeadAndInsertTables() {
+        val base = System.getenv("BAZA_KATALOG")?.let(::File)
+        assumeTrue(base != null && File(base, "wiercenie_narzedzia.json").isFile)
+        fun read(name: String) = DataFile.parse(File(base, name).readText())
+        val file = read("wiercenie_narzedzia.json")
+        assertEquals("drilling-tools-Iscar.json", file.fileName)
+        val cutting = file.drilling + read("wiercenie_iscar.json").drilling
+        val drills = read("iscar_wiertla.json").drills.items
+        val heads = drills.filter { it.kind == DrillKind.HEAD }
+        val covered = heads.filter { cutting.adviceFor(it) != null }
+        val bodies = drills.filter { it.kind == DrillKind.INSERT_BODY && it.code.startsWith("DR") }
+        val dr = bodies.filter { cutting.adviceFor(it) != null }
+        println("Parametry: głowice ${covered.size}/${heads.size}, DR ${dr.size}/${bodies.size}")
+        // Tylko rodziny, dla których wiemy, która tabela obowiązuje.
+        assertTrue(covered.all { it.code.substringBefore(' ') in setOf("ICP", "ICK", "ICM", "HCP", "ICN") })
+        assertTrue(covered.none { "MNC" in it.code })
+        val icp = cutting.adviceFor(covered.first { it.code.startsWith("ICP ") && it.diameter == 12.0 })!!
+        assertTrue(icp.rows.all { it.first.iso == "P" })
+        val first = icp.rows.first { it.first.number == 1 }
+        assertEquals(110.0, first.first.vcStart!!, 0.0)
+        assertEquals(0.24, first.second.single().start, 1e-9)
+        val small = cutting.adviceFor(bodies.first { it.code.startsWith("DR120-024") })!!
+        val choices = small.rows.first { it.first.number == 1 }.second
+        assertEquals(listOf("DT", "HD"), choices.map { it.chipformer })
+        assertEquals(Range(0.04, 0.08), choices.first().feed)
+        // Tabela pełnego węglika nie może trafić na głowice ani odwrotnie.
+        assertTrue(drills.filter { it.kind == DrillKind.SOLID }.mapNotNull { cutting.adviceFor(it) }.all { it.table.kind == DrillKind.SOLID })
+    }
+
     @Test fun privateDataGivesParametersForTheRightDrills() {
         val base = System.getenv("BAZA_KATALOG")?.let(::File)
         assumeTrue(base != null && File(base, "gwinty.json").isFile)
@@ -49,7 +78,7 @@ class ParamsTest {
         assertTrue(drills.filter { it.family.startsWith("SCD-ACP8") || it.family.startsWith("SCCD") }.all { cutting.adviceFor(it) == null })
         val eight = covered.first { it.diameter == 8.0 }
         val steel = cutting.adviceFor(eight)!!.rows.first { it.first.number == 1 }
-        assertEquals(Range(0.15, 0.25), steel.second)
+        assertEquals(Range(0.15, 0.25), steel.second.single().feed)
         assertNotNull(steel.first.vc)
     }
 }

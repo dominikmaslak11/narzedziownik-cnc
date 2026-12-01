@@ -73,9 +73,23 @@ class ThreadData(val source: String, val infeed: List<Infeed>, val speeds: List<
     }
 }
 
-data class DiameterFeed(val from: Double, val to: Double, val feed: Range)
+/** Posuw dla zakresu średnic; [start] to wartość zalecana, gdy katalog ją wyróżnia. */
+data class DiameterFeed(val from: Double, val to: Double, val feed: Range, val start: Double? = null)
 
-data class DrillMaterial(val number: Int, val iso: String, val name: String, val vc: Range, val feeds: List<DiameterFeed>)
+/** Posuw zależny od rozmiaru płytki i łamacza wióra. */
+data class InsertFeed(val sizes: Set<String>, val chipformer: String, val feed: Range)
+
+data class DrillMaterial(
+    val number: Int,
+    val iso: String,
+    val name: String,
+    val vc: Range,
+    val feeds: List<DiameterFeed> = emptyList(),
+    val vcStart: Double? = null,
+    /** Prędkości dla innych gatunków płytek, z opisem. */
+    val otherSpeeds: List<Pair<String, Range>> = emptyList(),
+    val insertFeeds: List<InsertFeed> = emptyList(),
+)
 
 data class DrillTable(
     val maker: String,
@@ -86,28 +100,43 @@ data class DrillTable(
     val families: Regex,
     val materials: List<DrillMaterial>,
     val notes: List<String>,
+    val kind: DrillKind = DrillKind.SOLID,
+    /** Dla głowic i wierteł na płytki: wzorzec oznaczenia. */
+    val codes: Regex? = null,
+    /** Czego dotyczy główna prędkość, np. gatunku płytki. */
+    val speedLabel: String = "",
 )
 
-/** Parametry wybrane dla konkretnej średnicy. */
-data class DrillAdvice(val table: DrillTable, val rows: List<Pair<DrillMaterial, Range>>)
+data class FeedChoice(val chipformer: String, val feed: Range, val start: Double)
+
+/** Parametry wybrane dla konkretnego wiertła. */
+data class DrillAdvice(val table: DrillTable, val rows: List<Pair<DrillMaterial, List<FeedChoice>>>)
 
 class DrillCutting(val tables: List<DrillTable>) {
     val isEmpty get() = tables.isEmpty()
 
-    /** Tylko wiertła pełne z rodzin, dla których tabela obowiązuje, i w zakresie jej średnic. */
+    /** Tylko narzędzia, dla których tabela obowiązuje: rodzaj, rodzina lub oznaczenie i rozmiar. */
     fun adviceFor(drill: Drill): DrillAdvice? {
-        if (drill.kind != DrillKind.SOLID) return null
-        val diameter = drill.diameter ?: return null
         for (table in tables) {
-            if (table.maker != drill.maker || !table.families.containsMatchIn(drill.family)) continue
+            if (table.maker != drill.maker || table.kind != drill.kind) continue
+            if (!(table.codes?.containsMatchIn(drill.code) ?: table.families.containsMatchIn(drill.family))) continue
             val rows = table.materials.mapNotNull { material ->
-                // Zakresy w katalogu mają przerwy co 0,1 mm (np. 3–5 i 5,1–8).
-                material.feeds.firstOrNull { diameter >= it.from - 0.001 && diameter < it.to + 0.0999 }
-                    ?.let { material to it.feed }
+                choices(material, drill).takeIf { it.isNotEmpty() }?.let { material to it }
             }
             if (rows.isNotEmpty()) return DrillAdvice(table, rows)
         }
         return null
+    }
+
+    private fun choices(material: DrillMaterial, drill: Drill): List<FeedChoice> {
+        if (drill.kind == DrillKind.INSERT_BODY) {
+            val size = INSERT_SIZE.find(drill.code)?.groupValues?.get(1) ?: return emptyList()
+            return material.insertFeeds.filter { size in it.sizes }.map { FeedChoice(it.chipformer, it.feed, it.feed.at(0.5)) }
+        }
+        val diameter = drill.diameter ?: return emptyList()
+        // Zakresy w katalogu mają przerwy co 0,1 mm (np. 3–5 i 5,1–8).
+        val row = material.feeds.firstOrNull { diameter >= it.from - 0.001 && diameter < it.to + 0.0999 } ?: return emptyList()
+        return listOf(FeedChoice("", row.feed, row.start ?: row.feed.at(0.5)))
     }
 
     operator fun plus(other: DrillCutting) = DrillCutting(tables + other.tables)
@@ -115,25 +144,52 @@ class DrillCutting(val tables: List<DrillTable>) {
     companion object {
         val EMPTY = DrillCutting(emptyList())
 
-        fun isDrillingFile(root: JSONObject) = root.optString("kind") == "drilling"
+        /** Rozmiar płytki w oznaczeniu wiertła DR, np. DR120-024-16-04-2D-N -> 04. */
+        private val INSERT_SIZE = Regex("""^DR\d{3}-\d{3}-\d{2}-(\d{2})-""")
 
-        /** Czyta plik z tools/ekstrakcja/wiercenie.py. */
+        fun isDrillingFile(root: JSONObject) = root.optString("kind").let { it == "drilling" || it == "drilling-tools" }
+
+        /** Czyta pliki z tools/ekstrakcja/wiercenie.py. */
         fun parse(root: JSONObject): DrillCutting {
             val maker = root.getString("maker")
             val source = root.getString("source")
             return DrillCutting(
                 root.getJSONArray("tables").records().map { t ->
+                    val kind = when (t.optString("kind")) {
+                        "" -> DrillKind.SOLID
+                        "head" -> DrillKind.HEAD
+                        "inserts" -> DrillKind.INSERT_BODY
+                        else -> throw org.json.JSONException("Nieznany rodzaj tabeli")
+                    }
                     DrillTable(
                         maker, source, t.getString("title"), t.getInt("page"), Regex(t.getString("families")),
-                        t.getJSONArray("materials").records().map { m ->
-                            DrillMaterial(
-                                m.getInt("no"), m.getString("iso"), m.getString("name"), m.getJSONArray("vc").range(),
-                                m.getJSONArray("feeds").records().map {
-                                    DiameterFeed(it.getDouble("from"), it.getDouble("to"), Range(it.getDouble("min"), it.getDouble("max")))
-                                },
-                            )
-                        },
-                        t.getJSONArray("notes").map { a, i -> a.getString(i) },
+                        t.getJSONArray("materials").records().map { m -> material(m, kind) },
+                        t.getJSONArray("notes").map { a, i -> a.getString(i) }, kind,
+                        t.optString("codes").takeIf { it.isNotEmpty() }?.let(::Regex), t.optString("vcLabel"),
+                    )
+                },
+            )
+        }
+
+        private fun material(m: JSONObject, kind: DrillKind): DrillMaterial {
+            val feeds = m.getJSONArray("feeds").records()
+            val inserts = kind == DrillKind.INSERT_BODY
+            return DrillMaterial(
+                m.getInt("no"), m.getString("iso"), m.getString("name"), m.getJSONArray("vc").range(),
+                feeds = if (inserts) emptyList() else feeds.map {
+                    DiameterFeed(
+                        it.getDouble("from"), it.getDouble("to"), Range(it.getDouble("min"), it.getDouble("max")),
+                        if (it.has("start")) it.getDouble("start") else null,
+                    )
+                },
+                vcStart = if (m.has("vcStart")) m.getDouble("vcStart") else null,
+                otherSpeeds = m.optJSONArray("vcExtra")?.records()?.map { it.getString("label") to it.getJSONArray("vc").range() }
+                    .orEmpty(),
+                insertFeeds = if (!inserts) emptyList() else feeds.map { f ->
+                    val sizes = f.getJSONArray("sizes")
+                    InsertFeed(
+                        sizes.map { a, i -> a.getString(i) }.toSet(), f.getString("label"),
+                        Range(f.getDouble("min"), f.getDouble("max")),
                     )
                 },
             )

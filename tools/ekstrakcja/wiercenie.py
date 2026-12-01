@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Parametry wiercenia pełnym węglikiem (Iscar, tabele ogólne SCD-AP/ACP) z katalogu Hole Making.
+"""Parametry wiercenia Iscar z katalogu Hole Making: pełny węglik SCD-AP/ACP i głowice SUMO-CHAM.
 
-Użycie: python3 -I wiercenie.py HOLE_MAKING_CATALOG.pdf WYNIK.json
+Użycie: python3 -I wiercenie.py HOLE_MAKING_CATALOG.pdf WEGLIK.json GLOWICE_I_PLYTKI.json
 Wynik zawiera dane chronione prawem autorskim: trzymać lokalnie, nie publikować.
 """
 import json
@@ -117,6 +117,133 @@ def table(pdf, page):
     return [d for _, d in columns], materials
 
 
+HEAD_NOTES = ["Na start bierz wartość zalecaną.", "Chłodzenie tylko z zewnątrz: prędkość mniejsza o 10%.",
+              "Nierdzewna austenityczna: chłodzenie przez wiertło."]
+# (strona, od jakiej wysokości strony, tytuł, głowice objęte tabelą: wzorzec kodu -> grupy ISO, uwagi)
+HEAD_TABLES = [
+    (76, 0, "SUMO-CHAM", [(r"^ICP (?!.*MNC)", "P"), (r"^ICK ", "K"), (r"^ICM ", "MS")],
+     HEAD_NOTES + ["Otwór głębszy niż 5×D: parametry mniejsze o 10%."]),
+    (77, 0, "SUMO-CHAM-IQ", [(r"^HCP ", "PK")], ["Na start bierz wartość zalecaną.",
+                                                 "Chłodzenie tylko z zewnątrz: prędkość mniejsza o 10%."]),
+    (78, 560, "głowice ICN", [(r"^ICN ", "N")], HEAD_NOTES + ["Otwór głębszy niż 5×D: parametry mniejsze o 10%."]),
+]
+TRIPLE = re.compile(r"^(\d+)-(\d+)-(\d+)$")
+HEADER = re.compile(r"^D=([\d.]+)-([\d.]+)$")
+
+
+def head_table(pdf, page, top):
+    """Tabele głowic: w komórce stoją trzy wartości – dolna granica, zalecana i górna."""
+    all_words = [w for w in words(pdf, page) if w[1] > top]
+    raw = subprocess.run(["pdftotext", "-bbox", "-f", str(page), "-l", str(page), pdf, "-"],
+                         capture_output=True, check=True).stdout.decode("utf-8", "replace")
+    heads = sorted((float(a), (float(b) + float(d)) / 2, float(c), t) for a, b, c, d, t in
+                   re.findall(r'<word xMin="([\d.]+)" yMin="([\d.]+)" xMax="([\d.]+)" yMax="([\d.]+)">(D=[^<]*)</word>', raw)
+                   if float(b) > top)
+    columns = [((a + c) / 2, tuple(map(float, HEADER.match(t).groups()))) for a, _, c, t in heads]
+    header_y = max(h[1] for h in heads) + 14
+    horizontal, vertical = lines_of(pdf, page)
+    edges = sorted({round(v[0], 1) for v in vertical if v[2] > header_y + 20 and v[1] < header_y + 200})
+    horizontal = [h for h in horizontal if h[0] > header_y]
+
+    def column(x):
+        return max(e for e in edges if e <= x), min((e for e in edges if e > x), default=x + 18)
+
+    # Kolumnę prędkości wyznaczamy po samych wartościach; nie wszystkie tabele mają tu linie.
+    speed_x = next(x for x, y, t in all_words if TRIPLE.match(t) and y > header_y)
+    speed_column = (speed_x - 18, speed_x + 22)
+    numbers = [(y, int(t)) for x, y, t in all_words
+               if t.isdigit() and int(t) in ISO and y > header_y and speed_x - 42 <= x < speed_x - 14]
+
+    def inside(col, y):
+        middle = sum(col) / 2
+        cuts = sorted(h[0] for h in horizontal if h[1] - 1 <= middle <= h[2] + 1)
+        low = max([header_y] + [c for c in cuts if c <= y])
+        high = min([c for c in cuts if c > y], default=y + 12)
+        return [t for x, yy, t in sorted(all_words, key=lambda w: (w[1], w[0])) if col[0] - 1 <= x < col[1] - 2 and low < yy < high]
+
+    materials = []
+    for y, number in sorted(numbers):
+        speed = next((TRIPLE.match(t) for t in inside(speed_column, y) if TRIPLE.match(t)), None)
+        feeds = []
+        for centre, diameters in columns:
+            values = [float(t) for t in inside(column(centre), y) if re.fullmatch(r"0\.\d+", t)]
+            if len(values) == 3:
+                feeds.append({"from": diameters[0], "to": diameters[1], "min": values[0], "start": values[1], "max": values[2]})
+        if speed is None or not feeds:
+            continue
+        low, start, high = map(float, speed.groups())
+        materials.append({"no": number, "iso": ISO[number], "name": NAMES[number], "vc": [low, high], "vcStart": start,
+                          "feeds": feeds})
+    return [d for _, d in columns], materials
+
+
+DR_PAGE = 163
+DR_COLOURS = {(1, 0, 0): "GF", (.885, .12, .149): "GF", (0, .419, .716): "DT", (0, .558, .516): "AL",
+              (.58, .587, .596): "HD", (.548, .566, .591): "HD", (0, 0, 0): ""}
+DR_SIZES = [("04",), ("05",), ("06",), ("07",), ("09", "10"), ("11", "12"), ("14", "16")]
+
+
+def coloured(pdf, page):
+    """Początki napisów z kolorem; kolor liczby mówi, którego łamacza dotyczy posuw."""
+    xml = subprocess.run(["mutool", "draw", "-F", "trace", pdf, str(page)], capture_output=True).stdout.decode("utf-8", "replace")
+    found = []
+    for m in re.finditer(r"<fill_text([^>]*)>(.*?)</fill_text>", xml, re.S):
+        colour = tuple(map(float, re.search(r'color="([^"]+)"', m[1])[1].split()))
+        t = list(map(float, re.search(r'transform="([^"]+)"', m[1])[1].split()))
+        for span in re.findall(r"<span[^>]*>(.*?)</span>", m[2], re.S):
+            for x, y in re.findall(r'<g [^>]*?x="([-\d.]+)" y="([-\d.]+)"', span):
+                found.append((t[0] * float(x) + t[2] * float(y) + t[4], t[1] * float(x) + t[3] * float(y) + t[5], colour))
+    return found
+
+
+def dr_table(pdf):
+    page = DR_PAGE
+    all_words = words(pdf, page)
+    glyphs = coloured(pdf, page)
+    horizontal, vertical = lines_of(pdf, page)
+    header_y = max(y for x, y, t in all_words if t.startswith("GF/")) + 5
+    edges = sorted({round(v[0], 1) for v in vertical if v[2] > header_y + 300})
+    sizes_x = sorted(x for x, y, t in all_words if re.fullmatch(r"DR-[\d/]+", t))
+    speed_heads = sorted(x for x, y, t in all_words if t == "m/min" and y < header_y)
+
+    def column(x):
+        return max(e for e in edges if e <= x), min((e for e in edges if e > x), default=x + 40)
+
+    numbers = [(y, int(t)) for x, y, t in all_words
+               if t.isdigit() and int(t) in ISO and y > header_y and x < column(speed_heads[0])[0]]
+
+    def inside(col, y):
+        middle = sum(col) / 2
+        cuts = sorted(h[0] for h in horizontal if h[1] - 1 <= middle <= h[2] + 1)
+        low = max([header_y] + [c for c in cuts if c <= y])
+        high = min([c for c in cuts if c > y], default=y + 14)
+        return [(x, yy, t) for x, yy, t in sorted(all_words, key=lambda w: w[1]) if col[0] <= x < col[1] and low < yy < high]
+
+    def label(x, y):
+        # Szukamy glifu zaczynającego się w tym samym miejscu, na linii bazowej tuż pod środkiem słowa.
+        starting = [g for g in glyphs if abs(g[0] - x) < 1.5 and abs(g[1] - y - 2.5) < 4]
+        if not starting:
+            raise SystemExit(f"nie znalazłem koloru napisu przy {x:.0f}, {y:.0f}")
+        return DR_COLOURS[min(starting, key=lambda g: abs(g[1] - y - 2.5))[2]]
+
+    materials = []
+    for y, number in sorted(numbers):
+        speeds = [next((RANGE.match(t) for _, _, t in inside(column(x), y) if RANGE.match(t)), None) for x in speed_heads]
+        feeds = []
+        for centre, sizes in zip(sizes_x, DR_SIZES):
+            for x, yy, t in inside(column(centre), y):
+                m = RANGE.match(t)
+                if m:
+                    feeds.append({"sizes": list(sizes), "label": label(x, yy), "min": float(m[1]), "max": float(m[2])})
+        if speeds[0] is None or not feeds:
+            continue
+        extra = [{"label": name, "vc": [float(v) for v in m.groups()]}
+                 for name, m in zip(["płytka zewnętrzna IC8080/9080", "płytka zewnętrzna IC5500"], speeds[1:]) if m]
+        materials.append({"no": number, "iso": ISO[number], "name": NAMES[number], "vc": [float(v) for v in speeds[0].groups()],
+                          "vcExtra": extra, "feeds": feeds})
+    return materials
+
+
 def check(tables):
     problems = []
     for t in tables:
@@ -126,14 +253,24 @@ def check(tables):
         for m in t["materials"]:
             if not m["vc"][0] < m["vc"][1]:
                 problems.append(("prędkość", t["page"], m["no"]))
+            if t.get("kind") == "inserts":
+                for name in {f["label"] for f in m["feeds"]}:
+                    mine = [f for f in m["feeds"] if f["label"] == name]
+                    if any(f["min"] >= f["max"] for f in mine) or [f["max"] for f in mine] != sorted(f["max"] for f in mine):
+                        problems.append(("posuw DR", m["no"], name, [(f["min"], f["max"]) for f in mine]))
+                continue
             lows = [f["min"] for f in m["feeds"]]
             highs = [f["max"] for f in m["feeds"]]
+            starts = [f.get("start", f["min"]) for f in m["feeds"]]
+            if any(not f["min"] <= f.get("start", f["min"]) <= f["max"] for f in m["feeds"]) or "vcStart" in m and not (
+                    m["vc"][0] <= m["vcStart"] <= m["vc"][1]):
+                problems.append(("wartość zalecana poza zakresem", t["page"], m["no"], starts))
             if any(f["min"] >= f["max"] for f in m["feeds"]) or lows != sorted(lows) or highs != sorted(highs):
                 problems.append(("posuw nie rośnie ze średnicą", t["page"], m["no"], lows, highs))
     return problems
 
 
-def main(pdf, out):
+def main(pdf, out, out_tools):
     tables = []
     for page in PAGES:
         diameters, materials = table(pdf, page)
@@ -141,12 +278,31 @@ def main(pdf, out):
                        "families": FAMILIES, "materials": materials,
                        "notes": ["Na start bierz środek zakresu.", "Wiertło dłuższe niż 6×D: posuw mniejszy o 20%."]})
         print("strona", page, "średnice", diameters, "materiały", len(materials), [m["no"] for m in materials])
+    for page, top, title, heads, notes in HEAD_TABLES:
+        diameters, materials = head_table(pdf, page, top)
+        print("strona", page, title, "średnice", len(diameters), "materiały", len(materials), [m["no"] for m in materials])
+        for pattern, groups in heads:
+            mine = [m for m in materials if m["iso"] in groups]
+            tables.append({"title": f"Głowice Iscar {title}", "page": page, "kind": "head", "families": "(?!)", "codes": pattern,
+                           "materials": mine, "notes": notes})
+    materials = dr_table(pdf)
+    print("strona", DR_PAGE, "DR-TWIST materiały", len(materials), [m["no"] for m in materials])
+    tables.append({"title": "Wiertła na płytki Iscar DR-TWIST", "page": DR_PAGE, "kind": "inserts", "families": "(?!)",
+                   "codes": r"^DR\d", "materials": materials,
+                   "vcLabel": "płytki IC808/908/08 (środkowa i zewnętrzna)",
+                   "notes": ["Tabela dotyczy wierteł 2×D i 3×D. Przy 4×D i 5×D zmniejsz parametry o 15–25%.",
+                             "Płytka środkowa musi być z powłoką PVD (IC808/908).",
+                             "Chłodzenie tylko z zewnątrz: prędkość mniejsza o 10%.",
+                             "Nierdzewna austenityczna: chłodzenie przez wiertło."]})
     for p in check(tables):
         print("  ", p)
-    with open(out, "w", encoding="utf-8") as f:
-        json.dump({"kind": "drilling", "maker": "Iscar", "source": pdf.rsplit("/", 1)[-1], "tables": tables}, f,
-                  ensure_ascii=False, indent=1)
+    # Osobne pliki: starsze wersje aplikacji nie znają tabel dla głowic i płytek i muszą je pominąć w całości.
+    for path, kind, mine in ((out, "drilling", [t for t in tables if "kind" not in t]),
+                             (out_tools, "drilling-tools", [t for t in tables if "kind" in t])):
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump({"kind": kind, "maker": "Iscar", "source": pdf.rsplit("/", 1)[-1], "tables": mine}, f,
+                      ensure_ascii=False, indent=1)
 
 
 if __name__ == "__main__":
-    main(*sys.argv[1:3])
+    main(*sys.argv[1:4])

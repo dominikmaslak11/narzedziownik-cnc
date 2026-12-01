@@ -33,7 +33,8 @@ class DataFile(
             if (DrillCutting.isDrillingFile(root)) {
                 val drilling = DrillCutting.parse(root)
                 require(!drilling.isEmpty) { "Plik nie zawiera danych" }
-                return DataFile("wiercenie-${root.getString("maker").filter { it.isLetterOrDigit() }}.json", drilling = drilling)
+                val name = root.getString("kind") + "-" + root.getString("maker").filter { it.isLetterOrDigit() }
+                return DataFile("$name.json", drilling = drilling)
             }
             if (HssData.isHssFile(root)) {
                 val hss = HssData.parse(root)
