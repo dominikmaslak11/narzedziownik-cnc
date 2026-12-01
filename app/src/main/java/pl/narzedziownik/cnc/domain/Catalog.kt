@@ -81,6 +81,8 @@ class Catalog(val holders: List<CatalogHolder>, val inserts: List<CatalogInsert>
             "IC" to "Okrąg wpisany [mm]", "H" to "Wysokość trzonka [mm]", "B" to "Szerokość trzonka [mm]",
             "DCONMS" to "Średnica chwytu [mm]", "DMIN" to "Min. średnica otworu [mm]", "LF" to "Długość robocza [mm]",
             "WF" to "Wymiar WF [mm]", "OHX" to "Maks. wysięg [mm]", "TQ" to "Moment dokręcenia [Nm]",
+            "AP" to "Głębokość skrawania ap [mm]", "FN" to "Posuw f [mm/obr]", "HF" to "Wysokość ostrza HF [mm]",
+            "LH" to "Długość głowicy LH [mm]", "LDRED" to "Długość zmniejszonej średnicy [mm]",
         )
 
         fun normalize(code: String) = code.uppercase().filterNot { it.isWhitespace() || it == '-' }

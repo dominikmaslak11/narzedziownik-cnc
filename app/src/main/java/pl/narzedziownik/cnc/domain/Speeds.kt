@@ -84,11 +84,13 @@ class Speeds(val rows: List<CuttingSpeed>) {
 
     fun groups(material: Material, maker: String): List<SpeedGroup> =
         rows.filter { it.iso == iso(material) && it.maker == maker }
-            .map { SpeedGroup(it.maker, it.group, it.material, it.section, it.page) }.distinct()
+            .map { SpeedGroup(it.maker, it.group, it.material, it.section, it.page) }
+            // Poza Kennametalem jedna grupa może mieć gatunki na kilku stronach – to nadal jedna pozycja.
+            .distinctBy { if (it.maker == "Kennametal") it else it.copy(page = 0) }
 
     fun grades(group: SpeedGroup): List<CuttingSpeed> = rows.filter {
         it.maker == group.maker && it.group == group.group && it.material == group.material &&
-            it.section == group.section && it.page == group.page
+            it.section == group.section && (group.maker != "Kennametal" || it.page == group.page)
     }
 
     operator fun plus(other: Speeds) = Speeds(rows + other.rows)

@@ -181,7 +181,7 @@ fun CatalogItemScreen(model: AppViewModel) {
             Facts(
                 buildList {
                     add("Rodzina" to item.family)
-                    if (item is CatalogHolder) add("Płytka wzorcowa wg katalogu" to item.referenceInsert)
+                    if (item is CatalogHolder) add("Płytka wzorcowa (do dopasowania)" to item.referenceInsert)
                     add("Rozmiar (SSC)" to item.size)
                     addAll(item.dimensions.map { (name, value) -> name to value.replace('.', ',') })
                     add("Źródło" to "${item.catalog}, strona ${item.page} pliku PDF")
