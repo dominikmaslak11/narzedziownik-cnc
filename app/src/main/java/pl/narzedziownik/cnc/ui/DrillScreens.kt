@@ -123,6 +123,7 @@ fun DrillScreen(model: AppViewModel) {
                 },
             )
         }
+        if (drill.kind == DrillKind.HEAD_BODY || drill.kind == DrillKind.INSERT_BODY) ToolParts(model, drill.maker, drill.code)
         if (drill.kind != DrillKind.SOLID) {
             val matching = remember(drill, model.drills) { model.drills.matching(drill) }
             val title = when (drill.kind) {
@@ -137,7 +138,8 @@ fun DrillScreen(model: AppViewModel) {
                 style = MaterialTheme.typography.bodySmall,
             )
         }
-        val hasData = remember(drill) { drill.facts.any { it.first.startsWith("Vc ") || it.first.startsWith("Posuw ") } }
+        val fromTable = DrillParameters(model, drill)
+        val hasData = fromTable || remember(drill) { drill.facts.any { it.first.startsWith("Vc ") || it.first.startsWith("Posuw ") } }
         Text(
             if (hasData) "Parametry to wartości startowe z katalogu producenta."
             else "Parametrów wiercenia dla tego narzędzia aplikacja jeszcze nie podaje.",

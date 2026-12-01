@@ -35,6 +35,9 @@ import pl.narzedziownik.cnc.domain.Drills
 import pl.narzedziownik.cnc.domain.Horn
 import pl.narzedziownik.cnc.domain.HornTask
 import pl.narzedziownik.cnc.domain.HornTool
+import pl.narzedziownik.cnc.domain.Parts
+import pl.narzedziownik.cnc.domain.ThreadData
+import pl.narzedziownik.cnc.domain.DrillCutting
 import pl.narzedziownik.cnc.domain.SpeedGroup
 import pl.narzedziownik.cnc.domain.Speeds
 import java.io.File
@@ -62,7 +65,7 @@ import pl.narzedziownik.cnc.domain.Stage
 import pl.narzedziownik.cnc.domain.ThreadSpec
 import pl.narzedziownik.cnc.domain.ThreadStandard
 
-enum class Screen { HOME, WIZARD, TURNING, THREAD, DECODER, SHAPES, CALCULATORS, SCANNER, CODES, CATALOG, ITEM, MATERIALS, DRILLS, DRILL, ASSISTANT, HORN, HORN_TOOL, NOTES }
+enum class Screen { HOME, WIZARD, TURNING, THREAD, DECODER, SHAPES, CALCULATORS, SCANNER, CODES, CATALOG, ITEM, MATERIALS, DRILLS, DRILL, ASSISTANT, HORN, HORN_TOOL, NOTES, PARTS }
 
 /** Odpowiedzi kreatora toczenia. [step] to numer bieżącego pytania. */
 class TurningForm {
@@ -168,6 +171,21 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         stack.add(Screen.HORN_TOOL)
     }
 
+    var parts by mutableStateOf(Parts.EMPTY)
+        private set
+    var partsQuery by mutableStateOf("")
+    var threading by mutableStateOf(ThreadData.EMPTY)
+        private set
+    var drilling by mutableStateOf(DrillCutting.EMPTY)
+        private set
+    /** Ostatnio wybrana grupa materiału na ekranie wiertła. */
+    var drillGroup by mutableStateOf(Material.P)
+
+    fun searchParts(query: String) {
+        partsQuery = query
+        if (screen != Screen.PARTS) open(Screen.PARTS)
+    }
+
     private val notePrefs = app.getSharedPreferences("moje_narzedzia", Context.MODE_PRIVATE)
     private val noteBook = NoteBook(
         read = { notePrefs.getString("lista", null) },
@@ -238,7 +256,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         settings.edit().putBoolean("ai_auto", on).apply()
     }
 
-    private fun knowledge() = Knowledge(drills, catalog, materials, horn, notes)
+    private fun knowledge() = Knowledge(drills, catalog, materials, horn, notes, parts, threading)
 
     /** [fallback] to zwykła odpowiedź asystenta, pokazywana gdy AI nie pomoże. */
     fun askAi(asked: String, previous: String? = lastQuestion, fallback: Reply? = null) {
@@ -324,6 +342,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 deleteNote(link.entry)
                 say("Zapis", Reply("Usunięte: ${link.entry.text}"))
             }
+            is Link.ToParts -> searchParts(link.query)
             is Link.ToDrill -> openDrill(link.drill)
             is Link.ToHorn -> openHorn(link.tool)
             is Link.ToItem -> openItem(link.item)
@@ -376,6 +395,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         breakers = files.fold(Breakers.EMPTY) { all, f -> all + f.breakers }
         drills = files.fold(Drills.EMPTY) { all, f -> all + f.drills }
         horn = files.fold(Horn.EMPTY) { all, f -> all + f.horn }
+        parts = files.fold(Parts.EMPTY) { all, f -> all + f.parts }
+        threading = files.fold(ThreadData.EMPTY) { all, f -> all + f.threading }
+        drilling = files.fold(DrillCutting.EMPTY) { all, f -> all + f.drilling }
         onDataLoaded()
     }
 
@@ -495,6 +517,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         drillStack.clear()
         horn = Horn.EMPTY
         hornStack.clear()
+        parts = Parts.EMPTY
+        threading = ThreadData.EMPTY
+        drilling = DrillCutting.EMPTY
         items.clear()
     }
 

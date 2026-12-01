@@ -373,21 +373,17 @@ private fun ThreadResult(model: AppViewModel) {
             },
         )
     }
-    // Toczenie gwintu: ostrożniej niż toczenie średnie.
-    val base = Parameters.speed(form.material, Stage.MEDIUM)
-    val speed = Range(base.min * 0.6, base.max * 0.7)
     val diameter = if (form.internal) spec.minorInternal else spec.major
-    val rpm = Calc.rpm(speed.at(0.3), diameter)
-    Section("Toczenie gwintu – parametry startowe") {
-        Facts(
-            listOf(
-                "Prędkość skrawania vc" to "${speed.at(0.3).pl(0)} m/min (zakres ${speed.text(0)})",
-                "Obroty n" to "${rpm.pl(0)} obr/min",
-                "Posuw f = skok" to "${spec.pitch.pl(3)} mm/obr",
-                "Posuw osiowy przy tych obrotach" to "${Calc.feedPerMinute(spec.pitch, rpm).pl(0)} mm/min – sprawdź, czy maszyna nadąży",
-            ),
-        )
-        Text(SOURCE_NOTE, style = MaterialTheme.typography.bodySmall)
+    val catalogSpeeds = model.threading.speedsFor(form.material)
+    if (catalogSpeeds.isNotEmpty()) {
+        CatalogThreadSpeed(catalogSpeeds, model.threading.source, diameter, spec.pitch)
+    } else {
+        GenericThreadSpeed(form.material, diameter, spec.pitch)
+    }
+    val catalogInfeed = model.threading.infeedFor(spec, form.internal)
+    if (catalogInfeed != null) {
+        CatalogPasses(catalogInfeed, model.threading.source)
+        if (catalogInfeed.caution.isEmpty()) return
     }
     val passes = Threads.suggestedPasses(spec.pitch)
     val depths = Threads.passDepths(depth, passes)
@@ -397,5 +393,25 @@ private fun ThreadResult(model: AppViewModel) {
             Text("${i + 1}.  dosuw ${step.pl(3)}   łącznie ${total.pl(3)} mm  (⌀ ${(2 * total).pl(3)})")
         }
         Text("Liczba przejść jest orientacyjna.", style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+/** Gdy w danych nie ma prędkości z katalogu dla tej grupy materiału. */
+@Composable
+private fun GenericThreadSpeed(material: Material, diameter: Double, pitch: Double) {
+    // Toczenie gwintu: ostrożniej niż toczenie średnie.
+    val base = Parameters.speed(material, Stage.MEDIUM)
+    val speed = Range(base.min * 0.6, base.max * 0.7)
+    val rpm = Calc.rpm(speed.at(0.3), diameter)
+    Section("Toczenie gwintu – parametry startowe") {
+        Facts(
+            listOf(
+                "Prędkość skrawania vc" to "${speed.at(0.3).pl(0)} m/min (zakres ${speed.text(0)})",
+                "Obroty n" to "${rpm.pl(0)} obr/min",
+                "Posuw f = skok" to "${pitch.pl(3)} mm/obr",
+                "Posuw osiowy przy tych obrotach" to "${Calc.feedPerMinute(pitch, rpm).pl(0)} mm/min – sprawdź, czy maszyna nadąży",
+            ),
+        )
+        Text(SOURCE_NOTE, style = MaterialTheme.typography.bodySmall)
     }
 }

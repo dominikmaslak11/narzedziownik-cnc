@@ -300,6 +300,55 @@ class FlowTest {
         shot("deepseek")
     }
 
+    @Test fun assistantAndScreenShowScrews() {
+        val model = ui.runOnUiThread { ViewModelProvider(ui.activity)[AppViewModel::class.java] }
+        val data = """{"kind":"parts","maker":"Test","source":"t","items":[
+            {"tool":"MCLNR 2525M12","catalog":"t.pdf","page":5,"insert":"CN..120408",
+             "parts":[["Podkładka","ICSN433"],["Śruba docisku","STCM20"]]}]}"""
+        ui.runOnUiThread { model.importCatalog { data } }
+        ui.waitUntil(10_000) { shadowOf(Looper.getMainLooper()).idle(); !model.parts.isEmpty }
+        ui.runOnUiThread {
+            model.question = "śrubka do MCLNR 2525M12"
+            model.ask()
+        }
+        ui.waitForIdle()
+        ui.runOnUiThread { model.follow(model.chat.last().second.links.first()) }
+        see("STCM20")
+        shot("czesci")
+        tap("ICSN433")
+        see("Narzędzia z tą częścią (1)")
+        shot("czesci-uzycie")
+        ui.runOnUiThread { model.clearCatalog() }
+    }
+
+    @Test fun parameterScreensWithPrivateData() {
+        val base = System.getenv("BAZA_KATALOG")?.let(::File)
+        org.junit.Assume.assumeTrue(base != null && File(base, "gwinty.json").isFile)
+        val model = ui.runOnUiThread { ViewModelProvider(ui.activity)[AppViewModel::class.java] }
+        ui.waitUntil(10_000) { shadowOf(Looper.getMainLooper()).idle(); !model.catalogLoading }
+        for (name in listOf("gwinty.json", "wiercenie_iscar.json", "iscar_wiertla.json")) {
+            ui.runOnUiThread { model.importCatalog { File(base, name).readText() } }
+            ui.waitUntil(20_000) { shadowOf(Looper.getMainLooper()).idle(); !model.catalogLoading }
+        }
+        ui.runOnUiThread {
+            model.openDrill(model.drills.items.first { model.drilling.adviceFor(it) != null && it.diameter == 8.0 })
+        }
+        see("Parametry wiercenia wg katalogu")
+        ui.onNodeWithText("Posuw na start", substring = true).performScrollTo()
+        shot("param-wiertlo")
+        back()
+        tap("Kreator narzędzia")
+        ui.runOnUiThread {
+            model.open(pl.narzedziownik.cnc.ui.Screen.THREAD)
+            model.thread.spec = pl.narzedziownik.cnc.domain.Threads.coarse.first { it.major == 20.0 }
+            model.thread.step = 5
+        }
+        see("Przejścia wg katalogu: 10")
+        ui.onNodeWithText("Przejścia wg katalogu", substring = true).performScrollTo()
+        shot("param-gwint")
+        ui.runOnUiThread { model.clearCatalog() }
+    }
+
     @Test fun scannedCodeCanBeRememberedAndDecoded() {
         tap("Kody i napisy")
         see("Włącz aparat")

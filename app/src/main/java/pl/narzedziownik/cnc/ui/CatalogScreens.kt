@@ -62,7 +62,9 @@ fun CatalogScreen(model: AppViewModel) {
                 "W bazie: ${catalog.holders.size} oprawek i ${catalog.inserts.size} płytek.",
                 style = MaterialTheme.typography.bodySmall,
             )
-        } else if (!model.catalogLoading && model.speeds.isEmpty && model.materials.isEmpty && model.breakers.isEmpty && model.drills.isEmpty && model.horn.isEmpty) {
+        } else if (!model.catalogLoading && model.speeds.isEmpty && model.materials.isEmpty && model.breakers.isEmpty && model.drills.isEmpty && model.horn.isEmpty && model.parts.isEmpty &&
+            model.threading.isEmpty && model.drilling.isEmpty
+        ) {
             Text("Nie ma jeszcze danych. Ustaw automatyczne pobieranie albo wczytaj plik .json z komputera.")
         }
         if (!model.speeds.isEmpty) {
@@ -80,6 +82,15 @@ fun CatalogScreen(model: AppViewModel) {
         if (!model.drills.isEmpty) {
             Text("Wiertła, głowice i płytki: ${model.drills.items.size}.", style = MaterialTheme.typography.bodySmall)
         }
+        if (!model.threading.isEmpty) {
+            Text("Tabele gwintowania: ${model.threading.infeed.size}. Pokazuje je kreator gwintu.", style = MaterialTheme.typography.bodySmall)
+        }
+        if (!model.drilling.isEmpty) {
+            Text("Tabele wiercenia: ${model.drilling.tables.size}. Pokazują je ekrany wierteł.", style = MaterialTheme.typography.bodySmall)
+        }
+        if (!model.parts.isEmpty) {
+            Text("Części mocujące dla narzędzi: ${model.parts.entries.size}.", style = MaterialTheme.typography.bodySmall)
+        }
         if (!model.horn.isEmpty) {
             Text("Płytki i oprawki Horn: ${model.horn.tools.size}.", style = MaterialTheme.typography.bodySmall)
         }
@@ -90,7 +101,9 @@ fun CatalogScreen(model: AppViewModel) {
             Modifier.fillMaxWidth().heightIn(min = 56.dp),
             enabled = !model.catalogLoading,
         ) { Text("Wczytaj plik danych") }
-        if (!catalog.isEmpty || !model.speeds.isEmpty || !model.materials.isEmpty || !model.breakers.isEmpty || !model.drills.isEmpty || !model.horn.isEmpty) {
+        if (!catalog.isEmpty || !model.speeds.isEmpty || !model.materials.isEmpty || !model.breakers.isEmpty || !model.drills.isEmpty || !model.horn.isEmpty || !model.parts.isEmpty ||
+            !model.threading.isEmpty || !model.drilling.isEmpty
+        ) {
             var confirm by remember { mutableStateOf(false) }
             TextButton({ if (confirm) { model.clearCatalog(); confirm = false } else confirm = true }) {
                 Text(if (confirm) "Na pewno usunąć wszystkie dane?" else "Usuń dane katalogowe")

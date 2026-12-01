@@ -2,7 +2,7 @@ package pl.narzedziownik.cnc.domain
 
 import org.json.JSONObject
 
-/** Zawartość jednego pliku danych: narzędzia, prędkości, materiały, łamacze wióra, wiertła albo narzędzia Horn. */
+/** Zawartość jednego pliku danych: narzędzia, prędkości, materiały, łamacze wióra, wiertła, narzędzia Horn, części albo parametry wiercenia i gwintowania. */
 class DataFile(
     val fileName: String,
     val catalog: Catalog = Catalog.EMPTY,
@@ -11,6 +11,9 @@ class DataFile(
     val breakers: Breakers = Breakers.EMPTY,
     val drills: Drills = Drills.EMPTY,
     val horn: Horn = Horn.EMPTY,
+    val parts: Parts = Parts.EMPTY,
+    val threading: ThreadData = ThreadData.EMPTY,
+    val drilling: DrillCutting = DrillCutting.EMPTY,
 ) {
     companion object {
         /** Rzuca wyjątek dla pustego albo obcego pliku. [fileName] to nazwa zapisu w aplikacji. */
@@ -20,6 +23,21 @@ class DataFile(
                 val speeds = Speeds.parse(root)
                 require(!speeds.isEmpty) { "Plik nie zawiera danych" }
                 return DataFile("predkosci.json", speeds = speeds)
+            }
+            if (ThreadData.isThreadingFile(root)) {
+                val threading = ThreadData.parse(root)
+                require(!threading.isEmpty) { "Plik nie zawiera danych" }
+                return DataFile("gwinty-${root.getString("maker").filter { it.isLetterOrDigit() }}.json", threading = threading)
+            }
+            if (DrillCutting.isDrillingFile(root)) {
+                val drilling = DrillCutting.parse(root)
+                require(!drilling.isEmpty) { "Plik nie zawiera danych" }
+                return DataFile("wiercenie-${root.getString("maker").filter { it.isLetterOrDigit() }}.json", drilling = drilling)
+            }
+            if (Parts.isPartsFile(root)) {
+                val parts = Parts.parse(root)
+                require(!parts.isEmpty) { "Plik nie zawiera danych" }
+                return DataFile("czesci-${root.getString("maker").filter { it.isLetterOrDigit() }}.json", parts = parts)
             }
             if (Horn.isHornFile(root)) {
                 val horn = Horn.parse(root)

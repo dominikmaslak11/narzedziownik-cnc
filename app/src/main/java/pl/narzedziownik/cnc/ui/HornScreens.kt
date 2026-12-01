@@ -120,6 +120,7 @@ fun HornToolScreen(model: AppViewModel) {
                 },
             )
         }
+        if (tool.isHolder) ToolParts(model, "Horn", tool.code)
         val matching = remember(tool, model.horn) { model.horn.matching(tool) }
         val title = if (tool.isHolder) "Pasujące płytki" else "Pasujące oprawki"
         if (matching.isEmpty()) Text("$title: nie znalazłem w danych.")

@@ -37,6 +37,10 @@ sealed interface Link {
     data class ToMaterial(val query: String) : Link {
         override val label get() = "Materiał $query – szczegóły"
     }
+
+    data class ToParts(val query: String) : Link {
+        override val label get() = "Części: $query"
+    }
 }
 
 /** O czym była ostatnia odpowiedź; pozwala dopytać skrótem, np. „szerokość 3” albo „a oprawka?”. */
@@ -65,6 +69,8 @@ data class Knowledge(
     val materials: Materials,
     val horn: Horn = Horn.EMPTY,
     val notes: List<MyTool> = emptyList(),
+    val parts: Parts = Parts.EMPTY,
+    val threading: ThreadData = ThreadData.EMPTY,
 )
 
 /**
@@ -79,6 +85,7 @@ object Assistant {
         "• rowek w otworze 12 szerokość 2 głębokość 1\n" +
         "• materiał 1.4301\n" +
         "• gwint M20\n" +
+        "• śrubka do MCLNR 2525M12 albo „do czego pasuje 3008-M2.5x6”\n" +
         "• obroty vc 180 fi 50\n" +
         "• CNMG 120408\n" +
         "• zapamiętaj: TCAP 22 płytka … (Twoja wiedza z hali)\n" +
@@ -93,13 +100,14 @@ object Assistant {
         val text = plain(message)
         if (text.isBlank()) return Reply(HELP, understood = false)
         memory(message, text, knowledge.notes, topic)?.let { return it }
-        val reply = speed(text, topic)
+        val reply = parts(text, knowledge, topic)
+            ?: speed(text, topic)
             ?: hornCode(message, knowledge.horn)
             ?: hornTask(text, knowledge.horn, topic)
             ?: family(text, knowledge.drills)
             ?: drillByDiameter(text, knowledge.drills, topic)
             ?: material(message, text, knowledge.materials)
-            ?: thread(text)
+            ?: thread(text, knowledge.threading)
             ?: followUp(text, knowledge, topic)
             ?: code(message, knowledge)
         // Własne zapisy użytkownika idą przed danymi z katalogów.
@@ -162,6 +170,81 @@ object Assistant {
             "Sprawdź i potwierdź:\n${entry.text}" + (old?.let { "\nZastąpi zapis: ${it.text}" } ?: ""),
             listOf(Link.SaveNote(entry)), topic,
         )
+    }
+
+    // ------------------------------------------------------------ części mocujące
+
+    private val PARTS_WORDS = Regex("""srub|czesci|klucz|podkladk|docisk|mocowan|mocujac|dzwigni|kolek|kolk|torx|imbus""")
+    private val FITS_WHAT = Regex("""do czego|gdzie pasuje|w czym""")
+
+    /** Słowa pytania, które nie są częścią cechy narzędzia. */
+    private val PARTS_NOISE = Regex(
+        """(?<![\w.\-])(srub\w*|czesc\w*|klucz\w*|podkladk\w*|docisk\w*|mocowan\w*|mocujac\w*|dzwigni\w*|kolek|kolk\w*|torx\w*|""" +
+            """imbus\w*|jak\w*|ktor\w*|potrzeb\w*|szukam|mam|daj|podaj|pokaz|do|dla|od|na|w|we|z|i|a|to|co|za|czego|czym|gdzie|""" +
+            """pasuj\w*|noz\w*|oprawk\w*|wytaczak\w*|wiert\w*|plytk\w*|tego|tej|nim|akko|iscar\w*|horn\w*|kennametal\w*)(?![\w.\-])""",
+    )
+
+    private fun parts(text: String, knowledge: Knowledge, topic: Topic?): Reply? {
+        val asksParts = PARTS_WORDS.containsMatchIn(text)
+        val asksWhat = FITS_WHAT.containsMatchIn(text)
+        if (!asksParts && !asksWhat) return null
+        val parts = knowledge.parts
+        val rest = text.replace(PARTS_NOISE, " ").replace(Regex("""\s+"""), " ").trim(' ', '?', '.', ',', ':')
+        // „do czego pasuje …” bez znanej części to zwykłe pytanie o płytki, nie o śrubki.
+        if (!asksParts && parts.usedBy(rest).isEmpty()) return null
+        if (parts.isEmpty) return Reply("Nie ma wczytanych danych o częściach mocujących.")
+        val maker = listOf("Akko", "Iscar", "Horn", "Kennametal").firstOrNull { it.lowercase() in text }
+
+        // Dopytanie „a śrubka?” po znalezionym narzędziu.
+        if (rest.isEmpty()) {
+            val tools = (topic as? Topic.Tools)?.let { t -> t.drills.map { it.maker to it.code } + t.horn.map { "Horn" to it.code } }
+                .orEmpty()
+            val found = tools.flatMap { (m, code) -> parts.forTool(m, code) }
+            return if (found.isEmpty()) {
+                Reply("Do którego narzędzia? Podaj cechę, np. „śrubka do MCLNR 2525M12”.", topic = topic, incomplete = true)
+            } else {
+                describeParts(found, topic, found.first().tool)
+            }
+        }
+
+        // Wiertło po producencie i średnicy, np. „śrubka do akko 25”.
+        val diameter = Regex("""^(?:fi\s*|ø\s*)?(\d+(?:\.\d+)?)$""").find(rest)?.groupValues?.get(1)?.toDoubleOrNull()
+        if (diameter != null && (maker != null || "wiert" in text)) {
+            val found = knowledge.drills.items
+                .filter { (maker == null || it.maker == maker) && it.diameter != null && kotlin.math.abs(it.diameter - diameter) < 0.005 }
+                .flatMap { parts.forTool(it.maker, it.code) }
+            if (found.isNotEmpty()) return describeParts(found, topic, found.first().tool)
+        }
+        val tools = parts.searchTools(rest).filter { maker == null || it.maker == maker }
+        if (tools.isNotEmpty() && !asksWhat) return describeParts(tools, topic, rest.uppercase())
+        val users = parts.usedBy(rest).filter { maker == null || it.maker == maker }
+        if (users.isNotEmpty()) {
+            val key = Parts.normalize(rest)
+            val roles = users.flatMap { it.parts }.filter { Parts.normalize(it.code).startsWith(key) }
+                .map { "${it.role} ${it.code}" }.distinct().take(3)
+            val names = users.map { "${it.tool} (${it.maker})" }.distinct()
+            val list = names.take(LIMIT).joinToString("\n") + if (names.size > LIMIT) "\n…" else ""
+            return Reply(
+                "${roles.joinToString("; ")} – narzędzia w danych: ${names.size}\n$list",
+                listOf(Link.ToParts(rest.uppercase())), topic,
+            )
+        }
+        if (tools.isNotEmpty()) return describeParts(tools, topic, rest.uppercase())
+        return Reply(
+            "Nie mam w danych części dla „${rest.uppercase()}”. Podaj cechę wybitą na narzędziu.", topic = topic, incomplete = true,
+        )
+    }
+
+    /** Narzędzia o tym samym komplecie części pokazujemy razem. */
+    private fun describeParts(found: List<PartsEntry>, topic: Topic?, query: String): Reply {
+        val groups = found.groupBy { it.maker to it.parts }.entries.toList()
+        val blocks = groups.take(3).joinToString("\n\n") { (key, entries) ->
+            val names = entries.map { it.tool }.distinct()
+            val head = names.take(3).joinToString(", ") + if (names.size > 3) " i ${names.size - 3} innych" else ""
+            "$head (${key.first}):\n" + key.second.joinToString("\n") { "• ${it.role}: ${it.code}" }
+        }
+        val more = if (groups.size > 3) "\n\nZestawów części jest ${groups.size} – podaj dokładniejszą cechę." else ""
+        return Reply(blocks + more, listOf(Link.ToParts(query)), topic)
     }
 
     // ------------------------------------------------------------ dopytania
@@ -467,7 +550,7 @@ object Assistant {
         return Reply(groups + note, listOf(Link.ToMaterial(query)))
     }
 
-    private fun thread(text: String): Reply? {
+    private fun thread(text: String, data: ThreadData): Reply? {
         val m = Regex("""\bm\s?(\d+(?:\.\d+)?)(?:\s*x\s*(\d+(?:\.\d+)?))?\b""").find(text) ?: return null
         val major = m.groupValues[1].toDouble()
         val pitch = m.groupValues[2].toDoubleOrNull()
@@ -476,9 +559,14 @@ object Assistant {
         spec ?: return null
         val internal = "wewn" in text || "otwor" in text
         val insert = Threads.insertFor(spec, internal, "lew" in text).insert
+        val passes = data.infeedFor(spec, internal)?.takeIf { it.caution.isEmpty() }?.let {
+            "\nPrzejścia wg katalogu (${if (internal) "wewnętrzny" else "zewnętrzny"}): ${it.passes.size}, " +
+                "głębokość ${it.total.pl(3)} mm, dosuwy: ${it.passes.joinToString("; ") { step -> step.pl(3) }}"
+        }.orEmpty()
         return Reply(
             "${spec.name}: skok ${spec.pitch.pl(3)} mm, wiertło pod gwintownik ok. ${spec.tapDrill.pl()} mm.\n" +
-                "Płytka do gwintu ${if (internal) "wewnętrznego" else "zewnętrznego"}: ${insert?.code ?: "brak standardowej"}",
+                "Płytka do gwintu ${if (internal) "wewnętrznego" else "zewnętrznego"}: ${insert?.code ?: "brak standardowej"}" +
+                passes,
             listOfNotNull(insert?.let { Link.ToDecoder(it.code) }),
         )
     }
