@@ -349,6 +349,25 @@ class FlowTest {
         ui.runOnUiThread { model.clearCatalog() }
     }
 
+    @Test fun hssScreenWithPrivateData() {
+        val base = System.getenv("BAZA_KATALOG")?.let(::File)
+        org.junit.Assume.assumeTrue(base != null && File(base, "hss_hartner.json").isFile)
+        val model = ui.runOnUiThread { ViewModelProvider(ui.activity)[AppViewModel::class.java] }
+        ui.waitUntil(10_000) { shadowOf(Looper.getMainLooper()).idle(); !model.catalogLoading }
+        ui.runOnUiThread { model.importCatalog { File(base, "hss_hartner.json").readText() } }
+        ui.waitUntil(10_000) { shadowOf(Looper.getMainLooper()).idle(); !model.hss.isEmpty }
+        ui.runOnUiThread {
+            model.question = "wiertło hss fi 10 mosiądz"
+            model.ask()
+        }
+        ui.waitForIdle()
+        ui.runOnUiThread { model.follow(model.chat.last().second.links.first()) }
+        ui.onNodeWithText("Posuw minutowy", substring = true).performScrollTo()
+        see("1273 obr/min")
+        shot("hss")
+        ui.runOnUiThread { model.clearCatalog() }
+    }
+
     @Test fun scannedCodeCanBeRememberedAndDecoded() {
         tap("Kody i napisy")
         see("Włącz aparat")

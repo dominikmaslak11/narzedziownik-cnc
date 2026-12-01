@@ -14,6 +14,7 @@ class DataFile(
     val parts: Parts = Parts.EMPTY,
     val threading: ThreadData = ThreadData.EMPTY,
     val drilling: DrillCutting = DrillCutting.EMPTY,
+    val hss: HssData = HssData.EMPTY,
 ) {
     companion object {
         /** Rzuca wyjątek dla pustego albo obcego pliku. [fileName] to nazwa zapisu w aplikacji. */
@@ -33,6 +34,11 @@ class DataFile(
                 val drilling = DrillCutting.parse(root)
                 require(!drilling.isEmpty) { "Plik nie zawiera danych" }
                 return DataFile("wiercenie-${root.getString("maker").filter { it.isLetterOrDigit() }}.json", drilling = drilling)
+            }
+            if (HssData.isHssFile(root)) {
+                val hss = HssData.parse(root)
+                require(!hss.isEmpty) { "Plik nie zawiera danych" }
+                return DataFile("hss.json", hss = hss)
             }
             if (Parts.isPartsFile(root)) {
                 val parts = Parts.parse(root)

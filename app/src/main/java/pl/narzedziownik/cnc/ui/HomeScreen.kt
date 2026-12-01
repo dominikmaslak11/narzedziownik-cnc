@@ -29,6 +29,7 @@ fun HomeScreen(warning: String?, onRetry: () -> Unit, onOpen: (Screen) -> Unit) 
             listOf(
                 Choice(Screen.DRILLS, "Wiertła", "Węglikowe, głowice i płytki"),
                 Choice(Screen.HORN, "Rowki w otworach", "Horn Supermini i Mini"),
+                Choice(Screen.HSS, "Wiertła HSS", "Obroty i posuw z tabeli"),
                 Choice(Screen.PARTS, "Śrubki i części", "Co mocuje płytkę w nożu i wiertle"),
                 Choice(Screen.MATERIALS, "Materiały", "Oznaczenie → grupa i parametry"),
                 Choice(Screen.CATALOG, "Katalog", "Oprawka ↔ płytka z danych producenta"),

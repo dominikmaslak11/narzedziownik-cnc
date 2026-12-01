@@ -36,6 +36,8 @@ import pl.narzedziownik.cnc.domain.Horn
 import pl.narzedziownik.cnc.domain.HornTask
 import pl.narzedziownik.cnc.domain.HornTool
 import pl.narzedziownik.cnc.domain.Parts
+import pl.narzedziownik.cnc.domain.pl
+import pl.narzedziownik.cnc.domain.HssData
 import pl.narzedziownik.cnc.domain.ThreadData
 import pl.narzedziownik.cnc.domain.DrillCutting
 import pl.narzedziownik.cnc.domain.SpeedGroup
@@ -65,7 +67,7 @@ import pl.narzedziownik.cnc.domain.Stage
 import pl.narzedziownik.cnc.domain.ThreadSpec
 import pl.narzedziownik.cnc.domain.ThreadStandard
 
-enum class Screen { HOME, WIZARD, TURNING, THREAD, DECODER, SHAPES, CALCULATORS, SCANNER, CODES, CATALOG, ITEM, MATERIALS, DRILLS, DRILL, ASSISTANT, HORN, HORN_TOOL, NOTES, PARTS }
+enum class Screen { HOME, WIZARD, TURNING, THREAD, DECODER, SHAPES, CALCULATORS, SCANNER, CODES, CATALOG, ITEM, MATERIALS, DRILLS, DRILL, ASSISTANT, HORN, HORN_TOOL, NOTES, PARTS, HSS }
 
 /** Odpowiedzi kreatora toczenia. [step] to numer bieżącego pytania. */
 class TurningForm {
@@ -178,6 +180,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var drilling by mutableStateOf(DrillCutting.EMPTY)
         private set
+    var hss by mutableStateOf(HssData.EMPTY)
+        private set
+    var hssDiameter by mutableStateOf("")
+    var hssVariant by mutableStateOf(0)
+    var hssMaterial by mutableStateOf("")
     /** Ostatnio wybrana grupa materiału na ekranie wiertła. */
     var drillGroup by mutableStateOf(Material.P)
 
@@ -256,7 +263,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         settings.edit().putBoolean("ai_auto", on).apply()
     }
 
-    private fun knowledge() = Knowledge(drills, catalog, materials, horn, notes, parts, threading)
+    private fun knowledge() = Knowledge(drills, catalog, materials, horn, notes, parts, threading, hss)
 
     /** [fallback] to zwykła odpowiedź asystenta, pokazywana gdy AI nie pomoże. */
     fun askAi(asked: String, previous: String? = lastQuestion, fallback: Reply? = null) {
@@ -343,6 +350,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 say("Zapis", Reply("Usunięte: ${link.entry.text}"))
             }
             is Link.ToParts -> searchParts(link.query)
+            is Link.ToHss -> {
+                hssDiameter = link.diameter.pl()
+                link.material?.let { name ->
+                    hssMaterial = name
+                    hss.variants.firstOrNull()?.materials?.firstOrNull { it.name == name }
+                        ?.let { m -> Material.entries.firstOrNull { it.code == m.iso }?.let { drillGroup = it } }
+                    hssVariant = 0
+                }
+                open(Screen.HSS)
+            }
             is Link.ToDrill -> openDrill(link.drill)
             is Link.ToHorn -> openHorn(link.tool)
             is Link.ToItem -> openItem(link.item)
@@ -398,6 +415,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         parts = files.fold(Parts.EMPTY) { all, f -> all + f.parts }
         threading = files.fold(ThreadData.EMPTY) { all, f -> all + f.threading }
         drilling = files.fold(DrillCutting.EMPTY) { all, f -> all + f.drilling }
+        hss = files.fold(HssData.EMPTY) { all, f -> all + f.hss }
         onDataLoaded()
     }
 
@@ -520,6 +538,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         parts = Parts.EMPTY
         threading = ThreadData.EMPTY
         drilling = DrillCutting.EMPTY
+        hss = HssData.EMPTY
         items.clear()
     }
 

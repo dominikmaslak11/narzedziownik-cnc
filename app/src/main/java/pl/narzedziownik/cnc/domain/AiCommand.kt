@@ -18,6 +18,7 @@ object AiCommand {
           "gwint w otworze 16 horn")
         - "materiał 1.4301" albo "materiał C45"
         - "gwint M20" albo "gwint M20x1.5 wewnętrzny"
+        - "wiertło HSS fi 10 mosiądz" (parametry wiertła ze stali szybkotnącej; "powlekane" gdy złote z TiN)
         - "śrubka do MCLNR 2525M12" (części mocujące do noża lub wiertła), "do czego pasuje SR 34-533"
         - "obroty vc 180 fi 50"
         - sama cecha narzędzia, np. "CNMG 120408" albo "R105.2108.003.0.2"

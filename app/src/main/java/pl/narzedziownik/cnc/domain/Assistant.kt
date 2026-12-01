@@ -41,6 +41,10 @@ sealed interface Link {
     data class ToParts(val query: String) : Link {
         override val label get() = "Części: $query"
     }
+
+    data class ToHss(val diameter: Double, val material: String?) : Link {
+        override val label get() = "Wiertło HSS ⌀ ${diameter.pl()}"
+    }
 }
 
 /** O czym była ostatnia odpowiedź; pozwala dopytać skrótem, np. „szerokość 3” albo „a oprawka?”. */
@@ -71,6 +75,7 @@ data class Knowledge(
     val notes: List<MyTool> = emptyList(),
     val parts: Parts = Parts.EMPTY,
     val threading: ThreadData = ThreadData.EMPTY,
+    val hss: HssData = HssData.EMPTY,
 )
 
 /**
@@ -85,6 +90,7 @@ object Assistant {
         "• rowek w otworze 12 szerokość 2 głębokość 1\n" +
         "• materiał 1.4301\n" +
         "• gwint M20\n" +
+        "• wiertło HSS fi 10 mosiądz – obroty i posuw\n" +
         "• śrubka do MCLNR 2525M12 albo „do czego pasuje 3008-M2.5x6”\n" +
         "• obroty vc 180 fi 50\n" +
         "• CNMG 120408\n" +
@@ -101,6 +107,7 @@ object Assistant {
         if (text.isBlank()) return Reply(HELP, understood = false)
         memory(message, text, knowledge.notes, topic)?.let { return it }
         val reply = parts(text, knowledge, topic)
+            ?: hss(text, knowledge.hss)
             ?: speed(text, topic)
             ?: hornCode(message, knowledge.horn)
             ?: hornTask(text, knowledge.horn, topic)
@@ -169,6 +176,55 @@ object Assistant {
         return Reply(
             "Sprawdź i potwierdź:\n${entry.text}" + (old?.let { "\nZastąpi zapis: ${it.text}" } ?: ""),
             listOf(Link.SaveNote(entry)), topic,
+        )
+    }
+
+    // ------------------------------------------------------------ wiertła HSS
+
+    /** Słowo z pytania -> początki nazw materiałów na karcie HSS. */
+    private val HSS_WORDS = listOf(
+        "nierdzew" to "Nierdzewna", "kwasowk" to "Nierdzewna", "inox" to "Nierdzewna", "inconel" to "Inconel",
+        "tytan" to "Tytan", "zeliw" to "Żeliwo", "mosiadz" to "Mosiądz", "mosiez" to "Mosiądz", "braz" to "Brąz",
+        "miedz" to "Miedź", "alumin" to "Aluminium", "magnez" to "Stopy magnezu", "tworzyw" to "Tworzywa",
+        "plastik" to "Tworzywa", "poliam" to "Tworzywa", "c45" to "Stal C45", "automatow" to "Stal automatowa",
+        "narzedziow" to "Stal narzędziowa", "42crmo4" to "Stal stopowa do ulepszania do 1400", "hartowan" to "Stal hartowana",
+        "stal" to "Stal konstrukcyjna",
+    )
+
+    private fun hss(text: String, data: HssData): Reply? {
+        if (!Regex("""\bhss\b|szybkotnac""").containsMatchIn(text)) return null
+        if (data.isEmpty) return Reply("Nie ma wczytanych parametrów wierteł HSS.")
+        val diameter = diameter(text)
+            ?: Regex("""(?:hss|wiert\w*)\D{0,12}?(\d+(?:\.\d+)?)""").find(text)?.groupValues?.get(1)?.toDoubleOrNull()
+            ?: return Reply("Podaj średnicę, np. „wiertło HSS fi 10 stal”.", incomplete = true)
+        val coated = Regex("""\btin\b|powlek|zlot""").containsMatchIn(text)
+        val variant = data.variants.getOrElse(if (coated) 1 else 0) { data.variants.first() }
+        val wanted = HSS_WORDS.firstOrNull { it.first in text }?.second
+        val found = variant.materials.filter { wanted == null || it.name.startsWith(wanted) }
+        // Bez nazwy materiału pokazujemy kilka typowych.
+        val shown = if (wanted == null) {
+            listOf("Stal konstrukcyjna do 500", "Stal C45", "Żeliwo szare do 240", "Mosiądz długowiórowy", "Brąz długowiórowy do 850")
+                .mapNotNull { start -> found.firstOrNull { it.name.startsWith(start) } }
+        } else {
+            found.take(LIMIT)
+        }
+        if (shown.isEmpty()) {
+            return Reply(
+                "Karta nie podaje parametrów dla „${wanted?.lowercase()}” i wiertła: ${variant.name}.",
+                listOf(Link.ToHss(diameter, null)),
+            )
+        }
+        val lines = shown.mapNotNull { m ->
+            data.feed(diameter, m.column)?.let { f ->
+                val rpm = Calc.rpm(m.vc, diameter)
+                "${m.name}:\n  vc ${m.vc.pl(0)} → ${rpm.pl(0)} obr/min, f ${f.feed.pl(3)} mm/obr " +
+                    "(${Calc.feedPerMinute(f.feed, rpm).pl(0)} mm/min)"
+            }
+        }
+        if (lines.isEmpty()) return Reply("Średnica ${diameter.pl()} jest poza tabelą HSS.")
+        return Reply(
+            "${variant.name}, ⌀ ${diameter.pl()}, otwór do 5×D:\n" + lines.joinToString("\n"),
+            listOf(Link.ToHss(diameter, shown.first().name.takeIf { wanted != null && !coated })),
         )
     }
 
