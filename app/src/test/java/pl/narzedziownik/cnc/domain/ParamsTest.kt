@@ -44,8 +44,22 @@ class ParamsTest {
         val dr = bodies.filter { cutting.adviceFor(it) != null }
         println("Parametry: głowice ${covered.size}/${heads.size}, DR ${dr.size}/${bodies.size}")
         // Tylko rodziny, dla których wiemy, która tabela obowiązuje.
-        assertTrue(covered.all { it.code.substringBefore(' ') in setOf("ICP", "ICK", "ICM", "HCP", "ICN") })
+        val families = setOf("ICP", "ICK", "ICM", "HCP", "ICN", "QCP", "ICG", "F3P", "F3B", "IHP", "IFHP", "HFP", "IFP", "IDI")
+        assertEquals(families, covered.map { it.code.substringBefore(' ') }.toSet())
         assertTrue(covered.none { "MNC" in it.code })
+        // IHP ma tabelę tylko w odmianie BD; FCP i ILP nie mają jednoznacznej tabeli.
+        assertTrue(covered.filter { it.code.startsWith("IHP ") }.all { it.code.endsWith("-BD") })
+        fun groups(prefix: String, suffix: String = "") = cutting.adviceFor(
+            covered.first { it.code.startsWith(prefix) && it.code.endsWith(suffix) },
+        )!!.rows.map { it.first.iso }.toSet()
+        assertEquals(setOf("P"), groups("QCP "))
+        assertEquals(setOf("K"), groups("IDI ", "-SK"))
+        assertEquals(setOf("P", "M", "K", "N", "S", "H"), groups("IDI ", "-SG"))
+        assertEquals(setOf("P", "K"), groups("HFP "))
+        assertEquals(setOf("P", "M", "K", "S"), groups("IFP "))
+        val f3p = cutting.adviceFor(covered.first { it.code.startsWith("F3P ") && it.diameter == 24.0 })
+        // Posuw powyżej 1 mm/obr nie może zgubić się przy odczycie (żeliwo, F3P).
+        if (f3p != null) assertEquals(0.96, f3p.rows.first { it.first.number == 15 }.second.single().start, 1e-9)
         val icp = cutting.adviceFor(covered.first { it.code.startsWith("ICP ") && it.diameter == 12.0 })!!
         assertTrue(icp.rows.all { it.first.iso == "P" })
         val first = icp.rows.first { it.first.number == 1 }

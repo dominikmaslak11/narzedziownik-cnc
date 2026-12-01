@@ -344,6 +344,10 @@ class FlowTest {
         see("Łamacz wióra płytki:")
         shot("param-dr")
         back()
+        ui.runOnUiThread { model.openDrill(model.drills.items.first { it.code.startsWith("IDI 12") && it.code.endsWith("-SG") }) }
+        ui.onNodeWithText("Posuw na start", substring = true).performScrollTo()
+        shot("param-idi")
+        back()
         tap("Kreator narzędzia")
         ui.runOnUiThread {
             model.open(pl.narzedziownik.cnc.ui.Screen.THREAD)

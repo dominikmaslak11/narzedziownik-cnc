@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Parametry wiercenia Iscar z katalogu Hole Making: pełny węglik SCD-AP/ACP i głowice SUMO-CHAM.
+"""Parametry wiercenia Iscar z katalogu Hole Making: pełny węglik SCD-AP/ACP, głowice wymienne i DR-TWIST.
 
 Użycie: python3 -I wiercenie.py HOLE_MAKING_CATALOG.pdf WEGLIK.json GLOWICE_I_PLYTKI.json
 Wynik zawiera dane chronione prawem autorskim: trzymać lokalnie, nie publikować.
@@ -119,28 +119,41 @@ def table(pdf, page):
 
 HEAD_NOTES = ["Na start bierz wartość zalecaną.", "Chłodzenie tylko z zewnątrz: prędkość mniejsza o 10%.",
               "Nierdzewna austenityczna: chłodzenie przez wiertło."]
-# (strona, od jakiej wysokości strony, tytuł, głowice objęte tabelą: wzorzec kodu -> grupy ISO, uwagi)
+START_NOTE = "Na start bierz wartość zalecaną."
+COOLANT_NOTE = "Chłodzenie tylko z zewnątrz: prędkość mniejsza o 10%."
+# (strona, pas strony od–do, nazwa, głowice objęte tabelą: wzorzec kodu -> grupy ISO, uwagi, zasięg kolumny numerów)
 HEAD_TABLES = [
-    (76, 0, "SUMO-CHAM", [(r"^ICP (?!.*MNC)", "P"), (r"^ICK ", "K"), (r"^ICM ", "MS")],
-     HEAD_NOTES + ["Otwór głębszy niż 5×D: parametry mniejsze o 10%."]),
-    (77, 0, "SUMO-CHAM-IQ", [(r"^HCP ", "PK")], ["Na start bierz wartość zalecaną.",
-                                                 "Chłodzenie tylko z zewnątrz: prędkość mniejsza o 10%."]),
-    (78, 560, "głowice ICN", [(r"^ICN ", "N")], HEAD_NOTES + ["Otwór głębszy niż 5×D: parametry mniejsze o 10%."]),
+    (76, (0, 9999), "SUMO-CHAM", [(r"^ICP (?!.*MNC)", "P"), (r"^ICK ", "K"), (r"^ICM ", "MS")],
+     HEAD_NOTES + ["Otwór głębszy niż 5×D: parametry mniejsze o 10%."], 42),
+    # Przy QCP katalog odsyła do stron z tabelami SUMO-CHAM, a przypis pod tabelą IQ wymienia geometrię QCP.
+    (77, (0, 9999), "SUMO-CHAM-IQ", [(r"^HCP ", "PK"), (r"^QCP ", "P")], [START_NOTE, COOLANT_NOTE], 42),
+    (78, (0, 540), "ICG", [(r"^ICG ", "PMNSH")], [START_NOTE], 110),
+    (78, (560, 9999), "ICN", [(r"^ICN ", "N")], HEAD_NOTES + ["Otwór głębszy niż 5×D: parametry mniejsze o 10%."], 42),
+    (101, (0, 9999), "QUICK-3-CHAM F3P", [(r"^F3P ", "PK")], [START_NOTE], 42),
+    (101, (0, 9999), "QUICK-3-CHAM F3B", [(r"^F3B ", "PK")], ["Głowica tylko do pogłębiania.", START_NOTE], 42),
+    (104, (400, 9999), "IHP-BD", [(r"^IHP .*-BD", "P")], [START_NOTE], 42),
+    (105, (0, 9999), "IFHP-BD", [(r"^IFHP ", "P")], [START_NOTE], 42),
 ]
+SPADE_PAGE = 111
+CHAM_PAGE = 141
+CHAM_NOTES = ["Na start bierz środek zakresu.", "Chłodzenie tylko z zewnątrz: prędkość mniejsza o 10%.",
+              "Otwór głębszy niż 5×D: parametry mniejsze o 10%.",
+              "Tabela dotyczy gatunku IC908; dla IC1008 prędkość większa o 15%."]
 TRIPLE = re.compile(r"^(\d+)-(\d+)-(\d+)$")
 HEADER = re.compile(r"^D=([\d.]+)-([\d.]+)$")
 
 
-def head_table(pdf, page, top):
+def head_table(pdf, page, band, reach):
     """Tabele głowic: w komórce stoją trzy wartości – dolna granica, zalecana i górna."""
-    all_words = [w for w in words(pdf, page) if w[1] > top]
+    top, bottom = band
+    all_words = [w for w in words(pdf, page) if top < w[1] < bottom]
     raw = subprocess.run(["pdftotext", "-bbox", "-f", str(page), "-l", str(page), pdf, "-"],
                          capture_output=True, check=True).stdout.decode("utf-8", "replace")
-    heads = sorted((float(a), (float(b) + float(d)) / 2, float(c), t) for a, b, c, d, t in
+    heads = sorted((float(a), float(d), float(c), t) for a, b, c, d, t in
                    re.findall(r'<word xMin="([\d.]+)" yMin="([\d.]+)" xMax="([\d.]+)" yMax="([\d.]+)">(D=[^<]*)</word>', raw)
-                   if float(b) > top)
+                   if top < float(b) < bottom)
     columns = [((a + c) / 2, tuple(map(float, HEADER.match(t).groups()))) for a, _, c, t in heads]
-    header_y = max(h[1] for h in heads) + 14
+    header_y = max(h[1] for h in heads)  # dolna krawędź nagłówków, pionowych i poziomych
     horizontal, vertical = lines_of(pdf, page)
     edges = sorted({round(v[0], 1) for v in vertical if v[2] > header_y + 20 and v[1] < header_y + 200})
     horizontal = [h for h in horizontal if h[0] > header_y]
@@ -152,7 +165,7 @@ def head_table(pdf, page, top):
     speed_x = next(x for x, y, t in all_words if TRIPLE.match(t) and y > header_y)
     speed_column = (speed_x - 18, speed_x + 22)
     numbers = [(y, int(t)) for x, y, t in all_words
-               if t.isdigit() and int(t) in ISO and y > header_y and speed_x - 42 <= x < speed_x - 14]
+               if t.isdigit() and int(t) in ISO and y > header_y and speed_x - reach <= x < speed_x - 14]
 
     def inside(col, y):
         middle = sum(col) / 2
@@ -166,7 +179,7 @@ def head_table(pdf, page, top):
         speed = next((TRIPLE.match(t) for t in inside(speed_column, y) if TRIPLE.match(t)), None)
         feeds = []
         for centre, diameters in columns:
-            values = [float(t) for t in inside(column(centre), y) if re.fullmatch(r"0\.\d+", t)]
+            values = [float(t) for t in inside(column(centre), y) if re.fullmatch(r"[01]\.\d+", t)]
             if len(values) == 3:
                 feeds.append({"from": diameters[0], "to": diameters[1], "min": values[0], "start": values[1], "max": values[2]})
         if speed is None or not feeds:
@@ -175,6 +188,48 @@ def head_table(pdf, page, top):
         materials.append({"no": number, "iso": ISO[number], "name": NAMES[number], "vc": [low, high], "vcStart": start,
                           "feeds": feeds})
     return [d for _, d in columns], materials
+
+
+def spade_tables(pdf):
+    """HFP-IQ i IFP-IQ: wspólna prędkość, osobne kolumny posuwu; kreska w komórce oznacza brak danych."""
+    page = SPADE_PAGE
+    raw = subprocess.run(["pdftotext", "-bbox", "-f", str(page), "-l", str(page), pdf, "-"],
+                         capture_output=True, check=True).stdout.decode("utf-8", "replace")
+    # Tu liczy się środek słowa: wartość wspólna dla obu głowic stoi dokładnie między ich kolumnami.
+    all_words = [((float(a) + float(c)) / 2, (float(b) + float(d)) / 2, t) for a, b, c, d, t in
+                 re.findall(r'<word xMin="([\d.]+)" yMin="([\d.]+)" xMax="([\d.]+)" yMax="([\d.]+)">([^<]*)</word>', raw)]
+    names = {t: (x, y) for x, y, t in all_words if t in ("HFP-IQ", "IFP-IQ") and y < 200}
+    header_y = max(y for _, y in names.values()) + 5
+    horizontal, _ = lines_of(pdf, page)
+    middle = (names["HFP-IQ"][0] + names["IFP-IQ"][0]) / 2
+    reach = (names["IFP-IQ"][0] - names["HFP-IQ"][0]) / 4
+    speed_x = next(x for x, y, t in all_words if TRIPLE.match(t) and y > header_y)
+    numbers = [(y, int(t)) for x, y, t in all_words
+               if t.isdigit() and int(t) in ISO and y > header_y and speed_x - 60 <= x < speed_x - 20]
+
+    def inside(centre, y, spread):
+        cuts = sorted(h[0] for h in horizontal if h[1] - 1 <= centre <= h[2] + 1)
+        low = max([header_y] + [c for c in cuts if c <= y])
+        high = min([c for c in cuts if c > y], default=y + 12)
+        return [t for x, yy, t in all_words if abs(x - centre) < spread and low < yy < high]
+
+    result = {}
+    for name, (x, _) in names.items():
+        materials = []
+        for y, number in sorted(numbers):
+            speed = next((TRIPLE.match(t) for t in inside(speed_x, y, 20) if TRIPLE.match(t)), None)
+            cells = inside(x, y, reach) or inside(middle, y, reach)
+            found = [m for t in cells for m in [re.match(r"^(0\.\d+)-(0\.\d+)-(0\.\d+)$", t)] if m]
+            if speed is None or not found:
+                continue
+            if len(found) != 1:
+                raise SystemExit(f"{name}, materiał {number}: kilka posuwów w jednej komórce")
+            low, start, high = map(float, speed.groups())
+            f_low, f_start, f_high = map(float, found[0].groups())
+            materials.append({"no": number, "iso": ISO[number], "name": NAMES[number], "vc": [low, high], "vcStart": start,
+                              "feeds": [{"from": 33.0, "to": 40.0, "min": f_low, "start": f_start, "max": f_high}]})
+        result[name] = materials
+    return result
 
 
 DR_PAGE = 163
@@ -278,13 +333,21 @@ def main(pdf, out, out_tools):
                        "families": FAMILIES, "materials": materials,
                        "notes": ["Na start bierz środek zakresu.", "Wiertło dłuższe niż 6×D: posuw mniejszy o 20%."]})
         print("strona", page, "średnice", diameters, "materiały", len(materials), [m["no"] for m in materials])
-    for page, top, title, heads, notes in HEAD_TABLES:
-        diameters, materials = head_table(pdf, page, top)
-        print("strona", page, title, "średnice", len(diameters), "materiały", len(materials), [m["no"] for m in materials])
+    def head(title, page, pattern, materials, notes):
+        tables.append({"title": f"Głowice Iscar {title}", "page": page, "kind": "head", "families": "(?!)", "codes": pattern,
+                       "materials": materials, "notes": notes})
+        print("strona", page, title, pattern, "materiały", len(materials), [m["no"] for m in materials])
+
+    for page, band, title, heads, notes, reach in HEAD_TABLES:
+        diameters, materials = head_table(pdf, page, band, reach)
         for pattern, groups in heads:
-            mine = [m for m in materials if m["iso"] in groups]
-            tables.append({"title": f"Głowice Iscar {title}", "page": page, "kind": "head", "families": "(?!)", "codes": pattern,
-                           "materials": mine, "notes": notes})
+            head(title, page, pattern, [m for m in materials if m["iso"] in groups], notes)
+    spade = spade_tables(pdf)
+    for name, code in (("HFP-IQ", "HFP"), ("IFP-IQ", "IFP")):
+        head(name, SPADE_PAGE, f"^{code} ", spade[name], [START_NOTE])
+    diameters, materials = table(pdf, CHAM_PAGE)
+    for suffix, groups in (("SG", "PMKNSH"), ("SK", "K")):
+        head(f"CHAM-DRILL IDI-{suffix}", CHAM_PAGE, f"^IDI .*-{suffix}", [m for m in materials if m["iso"] in groups], CHAM_NOTES)
     materials = dr_table(pdf)
     print("strona", DR_PAGE, "DR-TWIST materiały", len(materials), [m["no"] for m in materials])
     tables.append({"title": "Wiertła na płytki Iscar DR-TWIST", "page": DR_PAGE, "kind": "inserts", "families": "(?!)",
