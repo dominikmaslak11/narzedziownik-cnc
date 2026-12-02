@@ -114,7 +114,9 @@ object Assistant {
         val text = plain(message)
         if (text.isBlank()) return Reply(HELP, understood = false)
         memory(message, text, knowledge.notes, topic)?.let { return it }
-        val reply = parts(text, knowledge, topic)
+        val reply = byDimensions(text, knowledge)
+            ?: holderMaterial(message, text, knowledge)
+            ?: parts(text, knowledge, topic)
             ?: hss(text, knowledge.hss)
             ?: grooving(text, knowledge.grooving, knowledge.cards.findIn(message))
             ?: speed(text, topic)
@@ -187,6 +189,134 @@ object Assistant {
             "Sprawdź i potwierdź:\n${entry.text}" + (old?.let { "\nZastąpi zapis: ${it.text}" } ?: ""),
             listOf(Link.SaveNote(entry)), topic,
         )
+    }
+
+    // ------------------------------------------------------------ płytka po wymiarach
+
+    private val CLEARANCE = mapOf('A' to 3, 'B' to 5, 'C' to 7, 'D' to 15, 'E' to 20, 'F' to 25, 'G' to 30, 'N' to 0, 'P' to 11)
+    private val NUMBER = """(\d+(?:\.\d+)?)"""
+
+    private fun number(text: String, pattern: String) =
+        Regex(pattern + """\s*$NUMBER""").find(text)?.groupValues?.get(1)?.toDoubleOrNull()
+
+    /**
+     * „Długość ostrza 16, wysokość płytki 4, promień 0,1, typ V”: szuka w katalogach wszystkich producentów.
+     * Wymiary podane w przybliżeniu (16 to w katalogu 16,5–16,6, grubość 4 to 4,76 albo 3,97), więc dopuszczamy tolerancję.
+     */
+    private fun byDimensions(text: String, knowledge: Knowledge): Reply? {
+        if (knowledge.catalog.inserts.isEmpty()) return null
+        val shape = Regex("""\b(?:typ|ksztalt|rodzaj|kod)\s+([a-z])\b""").find(text)?.groupValues?.get(1)?.uppercase()?.first()
+        val length = number(text, """(?:dlugosc\w*|ostrz\w*|krawedz\w*)(?:\s+(?:ostrza|krawedzi|skrawajacej|plytki))*""")
+        val thickness = number(text, """(?:wysokosc|grubosc)\w*(?:\s+plytki)?""")
+        val radius = number(text, """promien\w*(?:\s+naroza)?""")
+        if (shape == null || listOfNotNull(length, thickness, radius).size < 2) return null
+        val group = ISO_WORDS.firstOrNull { it.first.containsMatchIn(text) }?.second
+        fun dim(insert: CatalogInsert, label: String) = insert.dimensions.firstOrNull { it.first == label }?.second?.toDoubleOrNull()
+        val found = knowledge.catalog.inserts.filter { insert ->
+            val key = Catalog.normalize(insert.code)
+            if (key.firstOrNull() != shape) return@filter false
+            val iso = Decoder.decode(insert.code) as? Insert
+            val l = dim(insert, "Krawędź skrawająca [mm]") ?: iso?.edgeLength
+            val t = dim(insert, "Grubość [mm]")
+            val r = dim(insert, "Promień naroża [mm]") ?: iso?.radiusMm
+            (length == null || (l != null && Math.abs(l - length) <= 1.0)) &&
+                (thickness == null || (t != null && Math.abs(t - thickness) <= 0.8)) &&
+                (radius == null || (r != null && Math.abs(r - radius) < 0.03)) &&
+                (group == null || insert.grades.any { it.iso == group })
+        }
+        val wanted = listOfNotNull(
+            "kształt $shape", length?.let { "krawędź ≈ ${it.pl(1)} mm" }, thickness?.let { "grubość ≈ ${it.pl(1)} mm" },
+            radius?.let { "promień ${it.pl(2)} mm" }, group?.let { "materiał $it" },
+        ).joinToString(", ")
+        if (found.isEmpty()) return Reply("Szukam: $wanted.\nNie ma takiej płytki w wczytanych katalogach.")
+        fun line(insert: CatalogInsert): String {
+            val angle = Catalog.normalize(insert.code).getOrNull(1)?.let { CLEARANCE[it] }?.let { ", przyłożenie $it°" }.orEmpty()
+            val grades = insert.grades.filter { group == null || it.iso == group }
+            val iso = grades.map { it.iso }.distinct().filter { it.isNotEmpty() }.joinToString("")
+            val names = grades.map { it.name }.distinct().take(4).joinToString(", ")
+            val dims = insert.dimensions.toMap()
+            val ap = dims["Głębokość skrawania ap [mm]"]?.replace('.', ',')?.let { "; ap $it" }.orEmpty()
+            val f = dims["Posuw f [mm/obr]"]?.replace('.', ',')?.let { "; f $it" }.orEmpty()
+            return "• ${insert.code}$angle – ${if (iso.isEmpty()) "" else "materiały $iso; "}$names$ap$f".trimEnd(' ', ';', '–')
+        }
+        val body = found.groupBy { it.maker }.entries.joinToString("\n") { (maker, items) ->
+            "$maker:\n" + items.take(8).joinToString("\n") { line(it) } + if (items.size > 8) "\n… i ${items.size - 8} więcej" else ""
+        }
+        val note = "Szukanie po wymiarach jest przybliżone. Oprawka przyjmuje tylko płytki o tym samym kącie przyłożenia " +
+            "(np. oprawka VC.. – 7°, więc nie VB.. 5°). Sprawdź oprawkę i katalog."
+        return Reply("Szukam: $wanted.\n$body\n$note", found.take(LIMIT).map { Link.ToItem(it) })
+    }
+
+    // ------------------------------------------------------------ oprawka z katalogu + materiał
+
+    /** Słowo z pytania -> grupa ISO. Kolejność ma znaczenie: „stal nierdzewna” przed samą „stal”. */
+    private val ISO_WORDS = listOf(
+        Regex("""nierdzew|kwasowk|\binox\b""") to "M",
+        Regex("""hartowan""") to "H",
+        Regex("""alumin|\balu\b|miedz|mosiadz|mosiez|braz\b|magnez""") to "N",
+        Regex("""zeliw""") to "K",
+        Regex("""tytan|inconel|hastelloy|superstop|waspaloy""") to "S",
+        Regex("""\bstal""") to "P",
+    )
+
+    /** Okno 1–3 kolejnych słów, które jest początkiem cechy oprawki z katalogu (np. „S25S SVQCR-16”). */
+    private fun holdersIn(message: String, catalog: Catalog): List<CatalogHolder> {
+        val words = Regex("""[^\s,;:]+""").findAll(message).map { it.value }.toList()
+        var best = emptyList<CatalogHolder>()
+        var bestLength = 0
+        for (start in words.indices) {
+            for (size in 1..3) {
+                if (start + size > words.size) break
+                val window = words.subList(start, start + size).joinToString(" ")
+                val key = Catalog.normalize(window)
+                if (key.length < 6 || key.none { it.isDigit() } || key.length <= bestLength) continue
+                val found = catalog.searchHolders(window).filter { Catalog.normalize(it.code).startsWith(key) }
+                if (found.isNotEmpty()) { best = found; bestLength = key.length }
+            }
+        }
+        return best
+    }
+
+    private fun holderMaterial(message: String, text: String, knowledge: Knowledge): Reply? {
+        if (knowledge.catalog.isEmpty) return null
+        val group = ISO_WORDS.firstOrNull { it.first.containsMatchIn(text) }?.second ?: return null
+        val holders = holdersIn(message, knowledge.catalog)
+        if (holders.isEmpty()) return null
+        val holder = holders.first()
+        val groupName = Material.entries.first { it.code == group }.title
+        val all = knowledge.catalog.insertsFor(holder)
+        val fitting = all.filter { insert -> insert.grades.any { it.iso == group } }
+        val head = "${holder.code} (${holder.maker})" +
+            (if (holder.size.isNotEmpty()) " przyjmuje płytki ${holder.size}." else ".")
+        if (fitting.isEmpty()) {
+            val text2 = if (all.isEmpty()) "Nie mam w danych płytek do tej oprawki."
+            else "W danych nie ma płytek tej oprawki dla grupy $group ($groupName). Są ${all.size} płytek do innych materiałów – pełna lista na ekranie oprawki."
+            return Reply("$head\n$text2", listOf(Link.ToItem(holder)))
+        }
+        fun line(insert: CatalogInsert): String {
+            val grades = insert.grades.filter { it.iso == group }.joinToString(", ") { it.name }
+            val dims = insert.dimensions.toMap()
+            val ap = dims["Głębokość skrawania ap [mm]"]?.replace('.', ',')?.let { "; ap $it" }.orEmpty()
+            val f = dims["Posuw f [mm/obr]"]?.replace('.', ',')?.let { "; f $it" }.orEmpty()
+            return "• ${insert.code} – $grades$ap$f"
+        }
+        val special = fitting.filter { it.family.contains("alumin", ignoreCase = true) && group == "N" }
+        val rest = fitting - special.toSet()
+        val lines = buildList {
+            if (special.isNotEmpty()) {
+                add("Zrobione do aluminium:")
+                addAll(special.take(10).map(::line))
+                if (special.size > 10) add("… i ${special.size - 10} więcej")
+            }
+            if (rest.isNotEmpty()) {
+                add(if (special.isNotEmpty()) "Inne z gatunkiem do tej grupy:" else "Płytki do grupy $group ($groupName):")
+                addAll(rest.take(10).map(::line))
+                if (rest.size > 10) add("… i ${rest.size - 10} więcej")
+            }
+        }
+        val links = listOf<Link>(Link.ToItem(holder)) + (special + rest).take(LIMIT).map { Link.ToItem(it) }
+        val footer = "Dopasowanie z płytki wzorcowej i oznaczeń ISO. Przed zamówieniem potwierdź w katalogu."
+        return Reply("$head\n${lines.joinToString("\n")}\n$footer", links)
     }
 
     // ------------------------------------------------------------ wiertła HSS
