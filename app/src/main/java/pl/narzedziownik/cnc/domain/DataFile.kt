@@ -2,7 +2,7 @@ package pl.narzedziownik.cnc.domain
 
 import org.json.JSONObject
 
-/** Zawartość jednego pliku danych: narzędzia, prędkości, materiały, łamacze wióra, wiertła, narzędzia Horn, części, rowki i odcinanie, karty materiałów albo parametry wiercenia i gwintowania. */
+/** Zawartość jednego pliku danych: narzędzia, prędkości, materiały, łamacze wióra, wiertła, narzędzia Horn, części, rowki i odcinanie, karty materiałów, frezy albo parametry wiercenia i gwintowania. */
 class DataFile(
     val fileName: String,
     val catalog: Catalog = Catalog.EMPTY,
@@ -17,6 +17,8 @@ class DataFile(
     val hss: HssData = HssData.EMPTY,
     val grooving: Grooving = Grooving.EMPTY,
     val cards: MaterialCards = MaterialCards.EMPTY,
+    val endmills: Endmills = Endmills.EMPTY,
+    val millCutters: MillCutters = MillCutters.EMPTY,
 ) {
     companion object {
         /** Rzuca wyjątek dla pustego albo obcego pliku. [fileName] to nazwa zapisu w aplikacji. */
@@ -42,6 +44,16 @@ class DataFile(
                 val grooving = Grooving.parse(root)
                 require(!grooving.isEmpty) { "Plik nie zawiera danych" }
                 return DataFile("rowki-${root.getString("maker").filter { it.isLetterOrDigit() }}.json", grooving = grooving)
+            }
+            if (MillCutters.isMillCutterFile(root)) {
+                val cutters = MillCutters.parse(root)
+                require(!cutters.isEmpty) { "Plik nie zawiera danych" }
+                return DataFile("frezy-skladane-${root.getString("maker").filter { it.isLetterOrDigit() }}.json", millCutters = cutters)
+            }
+            if (Endmills.isEndmillFile(root)) {
+                val endmills = Endmills.parse(root)
+                require(!endmills.isEmpty) { "Plik nie zawiera danych" }
+                return DataFile("frezy-${root.getString("maker").filter { it.isLetterOrDigit() }}.json", endmills = endmills)
             }
             if (MaterialCards.isCardFile(root)) {
                 val cards = MaterialCards.parse(root)

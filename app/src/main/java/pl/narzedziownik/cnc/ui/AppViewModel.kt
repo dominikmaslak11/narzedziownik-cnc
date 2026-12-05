@@ -36,10 +36,13 @@ import pl.narzedziownik.cnc.domain.Horn
 import pl.narzedziownik.cnc.domain.HornTask
 import pl.narzedziownik.cnc.domain.HornTool
 import pl.narzedziownik.cnc.domain.Parts
+import pl.narzedziownik.cnc.domain.parsePositive
 import pl.narzedziownik.cnc.domain.pl
 import pl.narzedziownik.cnc.domain.GrooveOperation
 import pl.narzedziownik.cnc.domain.GrooveTool
 import pl.narzedziownik.cnc.domain.Grooving
+import pl.narzedziownik.cnc.domain.Endmills
+import pl.narzedziownik.cnc.domain.MillCutters
 import pl.narzedziownik.cnc.domain.HssData
 import pl.narzedziownik.cnc.domain.ThreadData
 import pl.narzedziownik.cnc.domain.DrillCutting
@@ -74,7 +77,7 @@ import pl.narzedziownik.cnc.domain.Stage
 import pl.narzedziownik.cnc.domain.ThreadSpec
 import pl.narzedziownik.cnc.domain.ThreadStandard
 
-enum class Screen { HOME, WIZARD, TURNING, THREAD, DECODER, SHAPES, CALCULATORS, SCANNER, CODES, CATALOG, ITEM, MATERIALS, DRILLS, DRILL, ASSISTANT, HORN, HORN_TOOL, NOTES, PARTS, HSS, GROOVING, GROOVING_TOOL, SETTINGS }
+enum class Screen { HOME, WIZARD, TURNING, THREAD, DECODER, SHAPES, CALCULATORS, SCANNER, CODES, CATALOG, ITEM, MATERIALS, DRILLS, DRILL, ASSISTANT, HORN, HORN_TOOL, NOTES, PARTS, HSS, GROOVING, GROOVING_TOOL, MILLING, SETTINGS }
 
 /** Odpowiedzi kreatora toczenia. [step] to numer bieżącego pytania. */
 class TurningForm {
@@ -192,6 +195,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var drilling by mutableStateOf(DrillCutting.EMPTY)
         private set
     var hss by mutableStateOf(HssData.EMPTY)
+    var endmills by mutableStateOf(Endmills.EMPTY)
+    var millCutters by mutableStateOf(MillCutters.EMPTY)
         private set
     var hssDiameter by mutableStateOf("")
     var hssVariant by mutableStateOf(0)
@@ -290,7 +295,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         settings.edit().putBoolean("ai_auto", on).apply()
     }
 
-    private fun knowledge() = Knowledge(drills, catalog, materials, horn, notes, parts, threading, hss, grooving, cards, speeds)
+    private fun knowledge() = Knowledge(drills, catalog, materials, horn, notes, parts, threading, hss, grooving, cards, speeds, endmills, millCutters)
 
     /** [fallback] to zwykła odpowiedź asystenta, pokazywana gdy AI nie pomoże. */
     fun askAi(asked: String, previous: String? = lastQuestion, fallback: Reply? = null) {
@@ -445,6 +450,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         threading = files.fold(ThreadData.EMPTY) { all, f -> all + f.threading }
         drilling = files.fold(DrillCutting.EMPTY) { all, f -> all + f.drilling }
         hss = files.fold(HssData.EMPTY) { all, f -> all + f.hss }
+        endmills = files.fold(Endmills.EMPTY) { all, f -> all + f.endmills }
+        millCutters = files.fold(MillCutters.EMPTY) { all, f -> all + f.millCutters }
         grooving = files.fold(Grooving.EMPTY) { all, f -> all + f.grooving }
         cards = files.fold(MaterialCards.EMPTY) { all, f -> all + f.cards }
         onDataLoaded()
@@ -571,6 +578,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         threading = ThreadData.EMPTY
         drilling = DrillCutting.EMPTY
         hss = HssData.EMPTY
+        endmills = Endmills.EMPTY
+        millCutters = MillCutters.EMPTY
         grooving = Grooving.EMPTY
         grooveStack.clear()
         items.clear()
@@ -619,6 +628,38 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     var homeLayout by mutableStateOf(savedLayout())
         private set
+
+    var machineMode by mutableStateOf(MachineMode.saved(settings.getString("tryb", null)))
+        private set
+
+    fun switchMode(mode: MachineMode) {
+        machineMode = mode
+        settings.edit().putString("tryb", mode.name).apply()
+        homeGroups = orderedGroups()
+    }
+
+    // Formularz frezowania.
+    var millGroup by mutableStateOf(Material.M)
+    var millSteel by mutableStateOf("")
+    var millDiameter by mutableStateOf("")
+    var millFlutes by mutableStateOf<Int?>(null)
+    var millStage by mutableStateOf<String?>(null)
+
+    /** Odpowiedź asystenta dla wybranych ustawień frezowania; ta sama logika co w rozmowie. */
+    fun millingReply(): Reply? {
+        val material = when (millGroup) {
+            Material.P -> "stali"
+            Material.M -> "nierdzewki $millSteel"
+            Material.K -> "żeliwa"
+            Material.N -> "aluminium"
+            Material.S -> "tytanu"
+            Material.H -> "stali hartowanej"
+            else -> return null
+        }
+        val query = "frez do $material" + (parsePositive(millDiameter)?.let { " fi ${it.pl()}" }.orEmpty()) +
+            (millFlutes?.let { " $it pióra" }.orEmpty()) + (millStage?.let { " $it" }.orEmpty())
+        return Assistant.answer(query, knowledge())
+    }
 
     private fun savedLayout(): HomeLayout {
         // Od 0.21.0 domyślne są rozwijane grupy: raz porzucamy wybór z czasu próbowania układów.
@@ -679,8 +720,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var homeGroups by mutableStateOf(orderedGroups())
         private set
 
-    private fun orderedGroups() =
-        if (sortGroups) usage.order(HOME_GROUPS) { group -> group.entries.map { it.screen.name } } else HOME_GROUPS
+    private fun orderedGroups(): List<HomeGroup> {
+        val groups = homeGroupsFor(machineMode)
+        return if (sortGroups) usage.order(groups) { group -> group.entries.map { it.screen.name } } else groups
+    }
 
     /** Historia powstaje dopiero, gdy któraś z opcji pamięci jest włączona. */
     private val remembers get() = quickAccess || sortGroups || startOnLast
@@ -705,7 +748,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun rememberMaterial(card: MaterialCard) = remember(Recent("material", "", card.aliases.first()))
 
     fun frequentEntries(): List<HomeEntry> {
-        val all = HOME_GROUPS.flatMap { it.entries }
+        val all = homeGroupsFor(machineMode).flatMap { it.entries }
         return usage.quick.mapNotNull { name -> all.firstOrNull { it.screen.name == name } }
     }
 

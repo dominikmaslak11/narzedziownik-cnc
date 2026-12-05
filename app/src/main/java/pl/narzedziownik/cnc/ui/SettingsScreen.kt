@@ -25,6 +25,12 @@ import androidx.compose.ui.unit.dp
 @Composable
 fun SettingsScreen(model: AppViewModel) {
     Page("Ustawienia", model::back) {
+        Section("Na czym pracuję") {
+            MachineMode.entries.forEach { mode ->
+                Option(mode.title, mode.description, mode == model.machineMode) { model.switchMode(mode) }
+            }
+            Text("Zmienia funkcje na ekranie głównym i w menu. Asystent i dane zostają te same.", style = MaterialTheme.typography.bodySmall)
+        }
         Section("Układ ekranu głównego") {
             HomeLayout.entries.forEach { layout ->
                 Option(layout.title, layout.description, layout == model.homeLayout) { model.switchLayout(layout) }

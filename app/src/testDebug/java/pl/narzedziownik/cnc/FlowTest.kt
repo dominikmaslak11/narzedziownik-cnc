@@ -23,6 +23,7 @@ import org.robolectric.Shadows.shadowOf
 import pl.narzedziownik.cnc.scan.ScannedCode
 import pl.narzedziownik.cnc.ui.AppViewModel
 import pl.narzedziownik.cnc.ui.HomeLayout
+import pl.narzedziownik.cnc.ui.MachineMode
 import pl.narzedziownik.cnc.ui.Screen
 import pl.narzedziownik.cnc.ui.ScanState
 import pl.narzedziownik.cnc.ui.ThemeMode
@@ -92,6 +93,22 @@ class FlowTest {
         ui.onNodeWithText("Wyczyść historię", substring = true).performScrollTo()
         shot("szybki-ustawienia")
         ui.runOnUiThread { model.clearHistory(); model.clearCatalog() }
+    }
+
+    @Test fun millingModeChangesTheMenu() {
+        val model = ViewModelProvider(ui.activity)[AppViewModel::class.java]
+        ui.runOnUiThread { model.switchLayout(HomeLayout.GROUPS); model.switchMode(MachineMode.TURNING) }
+        ui.waitForIdle()
+        assertEquals("Toczenie i dobór", model.homeGroups.first().title)
+        see("tryb: toczę")
+        ui.runOnUiThread { model.switchMode(MachineMode.MILLING) }
+        ui.waitForIdle()
+        assertEquals("Frezowanie", model.homeGroups.first().title)
+        see("tryb: frezuję")
+        tap("Frezowanie")
+        tap("Frezy palcowe")
+        assertEquals(Screen.MILLING, model.screen)
+        ui.runOnUiThread { model.openFromMenu(Screen.HOME); model.switchMode(MachineMode.TURNING) }
     }
 
     @Test fun groupsAreTheDefaultLayout() {

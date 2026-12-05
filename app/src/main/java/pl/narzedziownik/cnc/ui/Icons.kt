@@ -44,6 +44,8 @@ object AppIcons {
     val grooves = icon("rowki", "M3,6H6.5V13H10V6H14V13H17.5V6H21V19H3Z")
     /** Ekierka. */
     val measuring = icon("obliczenia", "M4,3V21H22Z M8,13V17H12Z")
+    /** Frez palcowy: chwyt i pióra. */
+    val milling = icon("frezowanie", "M9,2H15V9H9Z M9,9H15V20L12,22.5L9,20Z M9,12L15,10 M9,16L15,14")
     val boxes = icon("pudelka", "M3,8L12,3.5L21,8V17L12,21.5L3,17Z M3,8L12,12.5L21,8 M12,12.5V21.5 M7.5,5.8L16.5,10.3")
 
     fun of(screen: Screen): ImageVector = when (screen) {
@@ -63,6 +65,7 @@ object AppIcons {
         Screen.DECODER -> decoder
         Screen.SHAPES -> insert
         Screen.CALCULATORS -> calculator
+        Screen.MILLING -> milling
         else -> home
     }
 }

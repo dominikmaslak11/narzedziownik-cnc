@@ -83,6 +83,8 @@ data class Knowledge(
     val grooving: Grooving = Grooving.EMPTY,
     val cards: MaterialCards = MaterialCards.EMPTY,
     val speeds: Speeds = Speeds.EMPTY,
+    val endmills: Endmills = Endmills.EMPTY,
+    val millCutters: MillCutters = MillCutters.EMPTY,
 )
 
 /**
@@ -97,6 +99,7 @@ object Assistant {
         "• rowek w otworze 12 szerokość 2 głębokość 1\n" +
         "• materiał 1.4301 albo sama nazwa, np. 35NCD16\n" +
         "• gwint M20\n" +
+        "• frez do nierdzewki fi 10 – parametry i jaki wybrać\n" +
         "• wiertło HSS fi 10 mosiądz – obroty i posuw\n" +
         "• TDC 2 nierdzewna – płytka do odcinania, parametry i oprawki\n" +
         "• śrubka do MCLNR 2525M12 albo „do czego pasuje 3008-M2.5x6”\n" +
@@ -116,6 +119,8 @@ object Assistant {
         memory(message, text, knowledge.notes, topic)?.let { return it }
         val reply = byDimensions(text, knowledge)
             ?: holderMaterial(message, text, knowledge)
+            ?: millCutter(message, text, knowledge.millCutters)
+            ?: endmill(text, knowledge.endmills)
             ?: parts(text, knowledge, topic)
             ?: hss(text, knowledge.hss)
             ?: grooving(text, knowledge.grooving, knowledge.cards.findIn(message))
@@ -366,6 +371,229 @@ object Assistant {
             "${variant.name}, ⌀ ${diameter.pl()}, otwór do 5×D:\n" + lines.joinToString("\n"),
             listOf(Link.ToHss(diameter, shown.first().name.takeIf { wanted != null && !coated })),
         )
+    }
+
+    // ------------------------------------------------------------ frezy palcowe
+
+    private val ENDMILL_WORDS = Regex("""\bfrez(?:y|u|em|a|ow\w*)?\b|\bend ?mill|palcow""")
+
+    private val STAGE_TITLES = listOf(
+        "rough" to "zgrubnie (ae do 40 %, ap 2×D)",
+        "semi" to "półwykańczająco (ae 10–40 %, ap 2×D)",
+        "finish" to "wykańczająco (ae 5–10 %, ap do pełnej długości ostrza)",
+    )
+
+    private fun ClosedFloatingPointRange<Double>.range(decimals: Int = 0) = "${start.pl(decimals)}–${endInclusive.pl(decimals)}"
+
+    /** Liczba piór z pytania: „4 pióra”, „dwupiórowy”, „2 zęby”. */
+    private fun flutes(text: String): Int? {
+        Regex("""\b(\d{1,2})\s*(?:pior|zeb|flet|z\b)""").find(text)?.groupValues?.get(1)?.toIntOrNull()?.let { return it }
+        return listOf("dwu" to 2, "trzy" to 3, "cztero" to 4, "piecio" to 5, "szescio" to 6, "siedmio" to 7)
+            .firstOrNull { (word, _) -> Regex("""\b$word(?:pior|zeb|flet)""").containsMatchIn(text) }?.second
+    }
+
+    /** Numer materiału z tabeli producenta dla stali nierdzewnych; inne grupy zostają bez numeru. */
+    private fun stainlessNumber(text: String): Int = when {
+        Regex("""martenz|\b420\b|1\.4021""").containsMatchIn(text) -> 13
+        Regex("""ferryt|\b430\b|1\.4016""").containsMatchIn(text) -> 12
+        else -> 14
+    }
+
+    /** Korpus frezu składanego po oznaczeniu z katalogu (np. R390-040A32-11M): dane i pasujące płytki. */
+    private fun millCutter(message: String, text: String, data: MillCutters): Reply? {
+        if (data.isEmpty) return null
+        val tokens = message.uppercase().split(Regex("""[\s,;:()]+""")).filter { it.length >= 6 }.toSet()
+        val cutter = data.cutters.firstOrNull { it.code.uppercase() in tokens } ?: return null
+        val group = ISO_WORDS.firstOrNull { it.first.containsMatchIn(text) }?.second
+        val number = { v: Double -> v.toString().removeSuffix(".0").replace('.', ',') }
+        val facts = listOfNotNull("Ø${number(cutter.diameter)}", cutter.teeth?.let { "$it ${if (it in 2..4) "zęby" else "zębów"}" },
+            cutter.depth?.let { "ap max ${number(it)} mm" }, cutter.shank?.let { "trzpień ${number(it)}" })
+        val head = "${cutter.code} (${cutter.maker}, ${cutter.family}): ${facts.joinToString(", ")}."
+        val all = data.insertsFor(cutter)
+        if (all.isEmpty()) {
+            return Reply("$head\nKatalog nie podaje rozmiaru płytki w oznaczeniu tego korpusu, więc nie dobieram płytek. Sprawdź na stronie ${cutter.page} katalogu.")
+        }
+        val fitting = if (group == null) all else all.filter { insert -> insert.grades.any { it.iso == group } }
+        val groupName = group?.let { g -> Material.entries.first { it.code == g }.title }
+        if (fitting.isEmpty()) {
+            return Reply("$head\nPłytki ${all.first().size} (${all.size} szt.) nie mają w katalogu gatunku do grupy $group ($groupName).")
+        }
+        fun line(insert: MillInsert): String {
+            val grades = insert.grades.filter { group == null || it.iso == group }
+            val text2 = grades.sortedByDescending { it.first }.take(4)
+                .joinToString(", ") { it.name + if (it.first) " ●" else "" }
+            val radius = insert.radius?.let { "; r ${number(it)}" }.orEmpty()
+            return "• ${insert.code}$radius${if (text2.isEmpty()) "" else " – $text2"}"
+        }
+        val title = if (group == null) "Płytki do tego korpusu:" else "Płytki do grupy $group ($groupName):"
+        val shown = fitting.take(12).joinToString("\n") { line(it) }
+        val more = if (fitting.size > 12) "\n… i ${fitting.size - 12} więcej" else ""
+        return Reply("$head\n$title\n$shown$more\n● = pierwszy wybór producenta. Dopasowanie z oznaczenia (seria i rozmiar płytki). Przed zamówieniem potwierdź w katalogu.")
+    }
+
+    private val OPERATION_TITLES = mapOf(
+        "Side milling" to "frezowanie boczne", "Slotting" to "rowek na pełną szerokość", "HSM" to "obróbka szybkościowa (HSM)",
+        "General" to "dane ogólne",
+    )
+
+    /** Producenci z tabelami parametrów przy seriach (np. Morse): serie z pasującą liczbą piór i średnicą oraz ich parametry. */
+    private fun otherMakers(out: StringBuilder, data: Endmills, group: String, diameter: Double?, wantedFlutes: Int?) {
+        val candidates = data.tools.filter { t ->
+            val table = t.table ?: return@filter false
+            table.rows.any { it.iso == group } && (diameter == null || Math.abs(t.diameter - diameter) < 0.01) &&
+                (wantedFlutes == null || t.flutes == wantedFlutes) &&
+                (group == "N" || !Regex("""alumin|non-ferrous""", RegexOption.IGNORE_CASE).containsMatchIn(t.description))
+        }
+        if (candidates.isEmpty()) return
+        val byTable = candidates.groupBy { it.table!! }
+        for ((table, tools) in byTable.entries.take(4)) {
+            val flutes = tools.map { it.flutes }.distinct().sorted()
+            out.append("\n\n${table.maker}, ${table.series.joinToString(" · ")} (${flutes.joinToString("/")} ${if (flutes.all { it in 2..4 }) "pióra" else "piór"}):")
+            for (row in table.rows.filter { it.iso == group }.take(4)) {
+                val fz = diameter?.let { row.fzFor(it) }
+                val speed = if (fz != null && diameter != null) {
+                    val low = Calc.rpm(row.vc.start, diameter)
+                    val high = Calc.rpm(row.vc.endInclusive, diameter)
+                    val z = wantedFlutes ?: flutes.singleOrNull()
+                    "vc ${row.vc.range()} m/min, fz ${fz.range(3)} mm/ząb → ${low.pl(0)}–${high.pl(0)} obr/min" +
+                        (z?.let { ", vf ${(fz.start * it * low).pl(0)}–${(fz.endInclusive * it * high).pl(0)} mm/min" }.orEmpty())
+                } else {
+                    "vc ${row.vc.range()} m/min, fz " + row.fz.entries.joinToString("; ") { (b, v) -> "⌀${b.split('-').let { p -> if (p.size == 2 && p[0] == p[1]) p[0] else b }}: ${v.range(3)}" } + " mm/ząb"
+                }
+                out.append("\n• ${OPERATION_TITLES[row.operation] ?: row.operation} (${row.material}): $speed (str. ${row.page})")
+            }
+            for (t in tools.take(3)) {
+                val details = listOfNotNull("${t.flutes} ${if (t.flutes < 5) "pióra" else "piór"}", t.cutLength?.let { "ap ${it.pl()}" },
+                    t.length?.let { "L ${it.pl()}" }, t.radius?.takeIf { it > 0 }?.let { "R ${it.pl(2)}" }, t.shank?.let { "chwyt ${it.pl()}" })
+                out.append("\n  – ${t.code}: ⌀${t.diameter.pl()}, ${details.joinToString(", ")} (str. ${t.page})")
+            }
+            if (tools.size > 3) out.append("\n  … i ${tools.size - 3} więcej w tej serii")
+        }
+        if (byTable.size > 4) out.append("\n… i ${byTable.size - 4} serii więcej")
+    }
+
+    private fun endmill(text: String, data: Endmills): Reply? {
+        if (!ENDMILL_WORDS.containsMatchIn(text) || "gwint" in text || "tarcz" in text) return null
+        if (data.isEmpty) {
+            return Reply("Nie mam wczytanych danych frezów. Pobierz najnowsze dane: Ustawienia → Aktualizacja danych (katalog Iscar, frezy monolityczne).")
+        }
+        val group = ISO_WORDS.firstOrNull { it.first.containsMatchIn(text) }?.second
+            ?: return Reply("Z jakiego materiału ma być obróbka? Np. „frez do nierdzewki fi 10” albo „frez do aluminium fi 8”.", incomplete = true)
+        val diameter = diameter(text) ?: Regex("""(\d+(?:\.\d+)?)\s*mm""").find(text)?.groupValues?.get(1)?.toDoubleOrNull()
+            ?: Regex("""frez\w*\D{0,25}?(\d+(?:\.\d+)?)""").find(text)?.groupValues?.get(1)?.toDoubleOrNull()
+        val wantedFlutes = flutes(text)
+        val no = if (group == "M") stainlessNumber(text) else null
+        val groupName = Material.entries.first { it.code == group }.title
+        val stages = when {
+            Regex("""zgrub""").containsMatchIn(text) -> listOf("rough")
+            Regex("""polwykoncz|\bsemi""").containsMatchIn(text) -> listOf("semi")
+            Regex("""wykoncz|wykancz|na czysto|finish""").containsMatchIn(text) -> listOf("finish")
+            else -> listOf("rough", "semi", "finish")
+        }
+
+        // Frezy zalecane przez producenta dla tej grupy, w kolejności wyboru.
+        val recommended = stages.associateWith { stage ->
+            data.priorities.filter { it.iso == group && it.rank(stage) != null }.sortedBy { it.rank(stage) }.take(3)
+        }
+        fun flutesOf(name: String) = data.tools.filter { data.belongsTo(it, name) }.map { it.flutes }.distinct().sorted()
+        fun flutesText(name: String) = flutesOf(name).takeIf { it.isNotEmpty() }
+            ?.let { " (${it.joinToString("/")} ${if (it.all { n -> n in 2..4 }) "pióra" else "piór"})" }.orEmpty()
+        val families = recommended.values.flatten().map { it.tool }.distinct()
+        val best = recommended[stages.first()]?.firstOrNull()?.let { flutesOf(it.tool).firstOrNull() }
+        // Posuw minutowy liczymy dla liczby piór, którą producent zaleca; inną tylko wtedy, gdy jest wśród zalecanych.
+        val z = wantedFlutes?.takeIf { w -> families.isEmpty() || families.any { w in flutesOf(it) } } ?: best
+
+        val out = StringBuilder("Frez monolityczny z węglika, materiał: $groupName ($group).")
+        if (no != null) {
+            val label = data.materials.firstOrNull { it.no == no }?.name
+            if (label != null) out.append("\nPrzyjmuję: $label. Dla innej napisz np. „martenzytyczna” albo „ferrytyczna”.")
+        }
+        fun speedLine(vc: ClosedFloatingPointRange<Double>, fz: ClosedFloatingPointRange<Double>, d: Double?): String {
+            var line = "vc ${vc.range()} m/min, fz ${fz.range(3)} mm/ząb"
+            if (d != null) {
+                val nLow = Calc.rpm(vc.start, d)
+                val nHigh = Calc.rpm(vc.endInclusive, d)
+                line += " → ${nLow.pl(0)}–${nHigh.pl(0)} obr/min"
+                if (z != null) line += ", vf ${(fz.start * z * nLow).pl(0)}–${(fz.endInclusive * z * nHigh).pl(0)} mm/min ($z ${if (z < 5) "pióra" else "piór"})"
+            }
+            return line
+        }
+        val rows = data.guide.filter { it.iso == group && (no == null || it.covers(no)) && it.stage in stages }
+        if (rows.isNotEmpty()) {
+            out.append("\n\nParametry z przewodnika producenta (gatunki IC900/IC608):")
+            val shown = if (no == null && rows.map { it.group }.distinct().size > 3 && stages.size > 1) rows.filter { it.stage == "semi" } else rows
+            for ((stage, title) in STAGE_TITLES) {
+                for (row in shown.filter { it.stage == stage }) {
+                    val head = (if (no == null) "grupa ${row.group}: " else "") + title
+                    val band = diameter?.let { row.band(it) }
+                    if (band != null) {
+                        out.append("\n• $head\n  ${speedLine(row.vc, row.fz.getValue(band), diameter)}")
+                    } else {
+                        val bands = row.fz.entries.sortedBy { it.key }.joinToString("; ") { (b, fz) ->
+                            "⌀${if (b == 6) "6–8" else if (b == 10) "10–12" else "16–20"}: ${fz.range(3)}"
+                        }
+                        out.append("\n• $head\n  vc ${row.vc.range()} m/min, fz $bands mm/ząb")
+                    }
+                    row.vcCoated?.let { out.append("\n  dla gatunków IC902/903/702: vc ${it.range()} m/min") }
+                }
+            }
+            if (diameter == null) out.append("\n\nPodaj średnicę (np. fi 10), to policzę obroty i posuw. Tabela obejmuje ⌀6–20.")
+            else if (rows.first().band(diameter) == null) out.append("\n\n⌀${diameter.pl()} jest poza tabelą przewodnika (6–20 mm), więc poniżej tylko parametry startowe.")
+        }
+        val start = data.materials.filter { it.iso == group && (no == null || it.no == no) }
+        if (start.isNotEmpty() && (rows.isEmpty() || (diameter != null && rows.first().band(diameter) == null))) {
+            out.append("\n\nParametry startowe producenta (fz jako ułamek średnicy):")
+            for (m in start.take(4)) {
+                val fz = diameter?.let { d -> " = ${(m.fz.start * d).pl(3)}–${(m.fz.endInclusive * d).pl(3)} mm/ząb" }.orEmpty()
+                out.append("\n• ${m.name}: vc ${m.vc.range()} m/min, fz ${m.fz.range(3)}×D$fz")
+            }
+        }
+
+        if (families.isNotEmpty()) {
+            out.append("\n\nZalecane frezy dla tej grupy (producent, pierwszy = najlepszy):")
+            for ((stage, title) in STAGE_TITLES) {
+                val list = recommended[stage].orEmpty()
+                if (list.isNotEmpty()) out.append("\n• ${title.substringBefore(" (")}: " + list.joinToString(", ") { it.tool + flutesText(it.tool) })
+            }
+        }
+
+        // Pytanie o konkretną liczbę piór, której producent do tej grupy nie poleca.
+        if (wantedFlutes != null && families.isNotEmpty() && families.none { wantedFlutes in flutesOf(it) }) {
+            val own = data.tools.filter {
+                it.table == null && it.flutes == wantedFlutes && (diameter == null || Math.abs(it.diameter - diameter) < 0.01) &&
+                    (group == "N" || !Regex("""alumin|non-ferrous""", RegexOption.IGNORE_CASE).containsMatchIn(it.description))
+            }
+            out.append("\n\nUwaga: wśród frezów zalecanych przez Iscar do tej grupy nie ma frezów z $wantedFlutes piórami.")
+            if (own.isEmpty()) {
+                out.append(" W katalogu Iscar nie ma też takiego freza${diameter?.let { " ⌀${it.pl()}" }.orEmpty()}.")
+            } else {
+                out.append(" W katalogu Iscar są $wantedFlutes-piórowe (bez tych opisanych do aluminium), ale bez wskazania tej grupy materiałów:")
+                for (t in own.distinctBy { it.description }.take(5)) {
+                    out.append("\n• ${t.code} (str. ${t.page}): ${t.description.take(100)}")
+                }
+                out.append("\nLiczby powyżej dotyczą frezów zalecanych. Dla $wantedFlutes piór nie mam wartości z katalogu dla tej grupy – sprawdź kartę narzędzia.")
+            }
+        }
+
+        if (diameter != null) {
+            val wanted = data.tools.filter { t -> Math.abs(t.diameter - diameter) < 0.01 && families.any { data.belongsTo(t, it) } }
+                .filter { wantedFlutes == null || it.flutes == wantedFlutes }
+            if (wanted.isNotEmpty()) {
+                out.append("\n\nZalecane frezy ⌀${diameter.pl()} z katalogu (${data.source.substringBefore(" –")}, numer strony = strona PDF):")
+                for (t in wanted.take(6)) {
+                    val details = listOfNotNull("${t.flutes} ${if (t.flutes < 5) "pióra" else "piór"}", t.cutLength?.let { "ap ${it.pl()}" },
+                        t.length?.let { "L ${it.pl()}" }, t.radius?.takeIf { it > 0 }?.let { "R ${it.pl(2)}" },
+                        t.shank?.let { "chwyt ${it.pl()}" }, t.grades.takeIf { it.isNotEmpty() }?.joinToString("/"), t.fz?.let { "fz ${it.replace('.', ',')}" })
+                    out.append("\n• ${t.code} – ${details.joinToString(", ")} (str. ${t.page})")
+                }
+                if (wanted.size > 6) out.append("\n… i ${wanted.size - 6} więcej")
+            } else if (families.isNotEmpty()) {
+                out.append("\n\nW katalogu Iscar nie ma zalecanego freza ⌀${diameter.pl()}${wantedFlutes?.let { " z $it piórami" }.orEmpty()}.")
+            }
+        }
+        otherMakers(out, data, group, diameter, wantedFlutes)
+        out.append("\n\nWartości startowe z katalogów producentów. Dopasuj do sztywności maszyny i mocowania, zacznij od dolnych wartości.")
+        return Reply(out.toString())
     }
 
     // ------------------------------------------------------------ odcinanie i rowki (T-Clamp)

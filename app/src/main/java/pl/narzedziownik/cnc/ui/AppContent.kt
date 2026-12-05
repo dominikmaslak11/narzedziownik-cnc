@@ -93,5 +93,6 @@ private fun Screens(model: AppViewModel, warning: String?, onRetry: () -> Unit) 
         Screen.GROOVING_TOOL -> GroovingToolScreen(model)
         Screen.HORN -> HornScreen(model)
         Screen.HORN_TOOL -> HornToolScreen(model)
+        Screen.MILLING -> MillingScreen(model)
     }
 }

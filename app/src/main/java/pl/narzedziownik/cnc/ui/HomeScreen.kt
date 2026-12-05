@@ -42,12 +42,24 @@ enum class HomeLayout(val title: String, val description: String) {
     }
 }
 
+/** Na jakiej maszynie pracujesz; od tego zależą funkcje na ekranie głównym i w menu. Wybór w ustawieniach. */
+enum class MachineMode(val title: String, val description: String) {
+    TURNING("Toczę", "Tokarka: płytki, oprawki, odcinanie, rowki, wiercenie"),
+    MILLING("Frezuję", "Frezarka: frezy palcowe, wiercenie, materiały"),
+    ;
+
+    companion object {
+        fun saved(name: String?) = entries.firstOrNull { it.name == name } ?: TURNING
+    }
+}
+
 data class HomeEntry(val screen: Screen, val title: String, val description: String)
 
 data class HomeGroup(val title: String, val short: String, val icon: ImageVector, val entries: List<HomeEntry>)
 
 private val ASSISTANT = HomeEntry(Screen.ASSISTANT, "Asystent", "Napisz, czego szukasz")
 private val WIZARD = HomeEntry(Screen.WIZARD, "Kreator narzędzia", "Toczenie i gwinty, krok po kroku")
+private val MILLING = HomeEntry(Screen.MILLING, "Frezy palcowe", "Parametry i dobór freza do materiału")
 private val DRILLS = HomeEntry(Screen.DRILLS, "Wiertła", "Węglikowe, głowice i płytki")
 private val GROOVING = HomeEntry(Screen.GROOVING, "Odcinanie i rowki", "TaeguTec T-Clamp")
 private val HORN = HomeEntry(Screen.HORN, "Rowki w otworach", "Horn Supermini i Mini")
@@ -61,19 +73,35 @@ private val DECODER = HomeEntry(Screen.DECODER, "Dekoder cech", "Płytki, noże,
 private val SHAPES = HomeEntry(Screen.SHAPES, "Kształty płytek", "Porównaj np. WNMG i CCMT")
 private val CALCULATORS = HomeEntry(Screen.CALCULATORS, "Kalkulatory", "Obroty, vc, posuw, chropowatość")
 
-/** Kolejność kafli; asystent i kreator stoją osobno na górze. */
+/** Kolejność kafli; asystent i kreator (przy frezowaniu frezy) stoją osobno na górze. */
 private val TILE_ORDER = listOf(DRILLS, GROOVING, HORN, HSS, PARTS, MATERIALS, CATALOG, SCANNER, CODES, DECODER, SHAPES, CALCULATORS)
+private val MILLING_TILE_ORDER = listOf(DRILLS, HSS, MATERIALS, CALCULATORS, SCANNER, CODES, PARTS)
+
+private fun MachineMode.main() = if (this == MachineMode.MILLING) MILLING else WIZARD
+private fun MachineMode.tiles() = if (this == MachineMode.MILLING) MILLING_TILE_ORDER else TILE_ORDER
 
 /** Asystent jest poza grupami – w każdym układzie ma być pod ręką. */
 val HOME_ASSISTANT = ASSISTANT
 
-val HOME_GROUPS = listOf(
+val TURNING_GROUPS = listOf(
     HomeGroup("Toczenie i dobór", "Toczenie", AppIcons.turning, listOf(WIZARD, CATALOG, DECODER, SHAPES)),
     HomeGroup("Wiercenie", "Wiertła", AppIcons.drilling, listOf(DRILLS, HSS)),
     HomeGroup("Rowki", "Rowki", AppIcons.grooves, listOf(GROOVING, HORN)),
     HomeGroup("Materiały i obliczenia", "Obliczenia", AppIcons.measuring, listOf(MATERIALS, CALCULATORS)),
     HomeGroup("Pudełka i części", "Pudełka", AppIcons.boxes, listOf(SCANNER, CODES, PARTS)),
 )
+
+val MILLING_GROUPS = listOf(
+    HomeGroup("Frezowanie", "Frezy", AppIcons.milling, listOf(MILLING)),
+    HomeGroup("Wiercenie", "Wiertła", AppIcons.drilling, listOf(DRILLS, HSS)),
+    HomeGroup("Materiały i obliczenia", "Obliczenia", AppIcons.measuring, listOf(MATERIALS, CALCULATORS)),
+    HomeGroup("Pudełka i części", "Pudełka", AppIcons.boxes, listOf(SCANNER, CODES, PARTS)),
+)
+
+fun homeGroupsFor(mode: MachineMode) = if (mode == MachineMode.MILLING) MILLING_GROUPS else TURNING_GROUPS
+
+/** Wszystkie funkcje obu trybów: do zliczania używania. */
+val HOME_GROUPS = (TURNING_GROUPS + MILLING_GROUPS).distinctBy { it.title + it.entries.map { e -> e.screen } }
 
 @Composable
 fun HomeScreen(model: AppViewModel, warning: String?, onRetry: () -> Unit) {
@@ -97,17 +125,17 @@ fun HomeScreen(model: AppViewModel, warning: String?, onRetry: () -> Unit) {
     }
     // Zakładka zmienia całą treść, więc przewijanie zaczyna się od góry.
     Page("Narzędziownik CNC", onBack = null, scrollKey = if (layout == HomeLayout.TABS) tab else layout, bottomBar = bar) {
-        Text("Wersja ${BuildConfig.VERSION_NAME}")
+        Text("Wersja ${BuildConfig.VERSION_NAME} · tryb: ${model.machineMode.title.lowercase()}")
         if (warning != null) {
             Warning(warning)
             TextButton(onRetry) { Text("Sprawdź ponownie") }
         }
         QuickAccess(model)
         when (layout) {
-            HomeLayout.TILES -> TilesHome(model::open)
+            HomeLayout.TILES -> TilesHome(model.machineMode, model::open)
             HomeLayout.LIST -> ListHome(groups, model::open)
             HomeLayout.GROUPS -> GroupsHome(model)
-            HomeLayout.MENU -> MenuHome(model::open)
+            HomeLayout.MENU -> MenuHome(model.machineMode, model::open)
             HomeLayout.TABS -> {
                 AssistantTile(model::open)
                 val group = groups[tab]
@@ -128,10 +156,10 @@ private fun HomeEntry.choice() = Choice(screen, title, description, icon = AppIc
 private fun AssistantTile(onOpen: (Screen) -> Unit) = Tiles(listOf(ASSISTANT.choice()), columns = 1, onSelect = onOpen)
 
 @Composable
-private fun TilesHome(onOpen: (Screen) -> Unit) {
+private fun TilesHome(mode: MachineMode, onOpen: (Screen) -> Unit) {
     AssistantTile(onOpen)
-    Tiles(listOf(WIZARD.choice()), columns = 1, selected = Screen.WIZARD, onSelect = onOpen)
-    Tiles(TILE_ORDER.map { it.choice() }, onSelect = onOpen)
+    Tiles(listOf(mode.main().choice()), columns = 1, selected = mode.main().screen, onSelect = onOpen)
+    Tiles(mode.tiles().map { it.choice() }, onSelect = onOpen)
     Section("W przygotowaniu") {
         Text("Parametry dla kolejnych rodzin wierteł, kolejne katalogi")
     }
@@ -202,8 +230,8 @@ private fun GroupsHome(model: AppViewModel) {
 }
 
 @Composable
-private fun MenuHome(onOpen: (Screen) -> Unit) {
+private fun MenuHome(mode: MachineMode, onOpen: (Screen) -> Unit) {
     AssistantTile(onOpen)
-    Tiles(listOf(WIZARD.choice()), columns = 1, selected = Screen.WIZARD, onSelect = onOpen)
+    Tiles(listOf(mode.main().choice()), columns = 1, selected = mode.main().screen, onSelect = onOpen)
     Text("Pozostałe funkcje są w menu ☰ w lewym górnym rogu. Możesz je też wysunąć palcem od lewej krawędzi.")
 }
